@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+answers.json
+.venv/
+.pytest_cache/
+.ruff_cache/
+.env
+.env.*
+dist/
+/.delivery/*
+!/.delivery/project.json
