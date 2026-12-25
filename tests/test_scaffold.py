@@ -37,6 +37,17 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn("Who needs",result.stdout)
         self.assertIn("Warehouse staff find stock",(self.target/"docs/spec.md").read_text())
         self.assertIn("Pending",(self.target/"docs/CHECKLIST.md").read_text())
+    def test_personal_conflict_before_init(self):
+        import os
+        path = self.root / "skills/delivery-update/SKILL.md"
+        path.parent.mkdir(parents=True)
+        path.write_text("personal")
+        result = subprocess.run([sys.executable, str(ROOT/"scaffold.py"), "init", str(self.target),
+                                 "--answers", str(self.answers), "--apply"],
+                                env=dict(os.environ, CODEX_HOME=str(self.root)), capture_output=True,text=True)
+        self.assertIn("冲突", result.stderr)
+        self.assertFalse(self.target.exists())
+
     def test_init_dry_run(self):
         self.assertEqual(self.run_cli("init",self.target,"--answers",self.answers).returncode,0)
         self.assertFalse(self.target.exists())
@@ -51,12 +62,15 @@ class ScaffoldTests(unittest.TestCase):
         result=self.run_cli("init",self.target,"--answers",self.answers,"--apply")
         self.assertEqual(result.returncode,0,result.stderr)
         generated=[p for p in self.target.rglob("*") if p.is_file()]
-        self.assertEqual(len(generated),9)
+        self.assertEqual(len(generated),13)
         self.assertIn("!/.delivery/project.json", (self.target / ".gitignore").read_text())
         for name in ("goal-driven-development","goal-aligned-design","codebase-design"):
             installed=self.target/".agents/skills"/name/"SKILL.md"
             self.assertEqual(installed.read_bytes(),(ROOT/"skills"/name/"SKILL.md").read_bytes())
             self.assertIn(name,(self.target/"AGENTS.md").read_text())
+        for name in ("delivery-check", "delivery-update", "delivery-new"):
+            installed = self.target/".agents/skills"/name/"SKILL.md"
+            self.assertEqual(installed.read_bytes(),(ROOT/"delivery/skills"/name/"SKILL.md").read_bytes())
         for doc in generated:
             if doc.suffix==".md":
                 for link in re.findall(r"\]\(([^)]+)\)",doc.read_text()):

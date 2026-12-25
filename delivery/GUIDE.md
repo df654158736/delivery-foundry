@@ -1,6 +1,10 @@
-# Codex 项目接续 · 0.7
+# Delivery 交付工具使用指南
 
-只接入已有项目。Python 3.10+、Git、Linux 本地文件系统。入口为项目 AGENTS.md 和 .delivery/project.json。项目自己的规范、活动清单和用户明确决定优先。无需常驻服务或 Hook。脚本只做确定性核对，语义和业务验收由执行会话按证据判断。
+适用于脚手架生成的项目及已有项目。Python 3.10+、Git、Linux 本地文件系统。入口为项目 AGENTS.md 和 .delivery/project.json。项目自己的规范、活动清单和用户明确决定优先。命令行和静态看板无需常驻服务，个人工作台使用本机服务。默认不安装 Hook。脚本只做确定性核对，语义和业务验收由执行会话按证据判断。
+
+## 个人模式
+
+project.json 的 mode 为 personal 时，整个 .delivery 由本人保管并排除出 Git。日常按项目规则运行 delivery check --brief，显式检查直接用 delivery check，核实 CONSTITUTION.md 和 CHECKLIST.md 索引，在 requirements 下逐需求维护 SPEC.md 和 CHECKLIST.md，直接更新子清单。会话关联、截图、归档、接续及看板都随目录保存。按下文个人需求工作台说明启用入口，delivery status 用于自检。换机需保留隐藏文件，准备同版框架和项目源码，核实业务原件及权限。原聊天需另有访问权。下文的共享入口、record、health 与 migrate 用于旧模式。
 
 ## 共享与本机范围
 
@@ -8,27 +12,26 @@
 
 用户数据目录取 XDG_DATA_HOME，缺省为 ~/.local/share。项目在根目录 .delivery/state/local.json 登记本机资料。文件由本人维护，权限 0600。target、project、scope 必须匹配，另可填 checks、calls、related、receipts（仅 @ 文件名）、receiptVersion、evidence（按任务 ID 提供定位字符串）。这些字段只补充本机观察，不改变共享目标、主线和验收判据。新配置不向仓库写会话或个人回执。新的本机检查和调用统计可引用 .delivery/evidence/ 下的脱敏文件并核对摘要。旧证据以 work/ 开头时仍从仓库父目录定位。按 E- 编号在.delivery/evidence/index.json 查询原始位置，未登记的编号仅为历史索引。原始记录留在本机，缺件或换机须重新核实。禁止提交本机状态和生成的页面。
 
-## 正常工作
+## 共享模式日常工作
 
-1. 从项目根运行 `python3 "${XDG_DATA_HOME:-$HOME/.local/share}/codex-delivery/flow.py" status`。先核最新指令和现场差异，再按输出的相对路径及行号读取适用范围。任务提示是定位线索。未给具体方向时根据有效优先级、未结承诺和依赖选下一步。说明用户收益、验收依据、红线和停止条件。无授权只读，不能靠接手续权。
+1. 从项目根运行 `delivery status`。先核最新指令和现场差异，再按输出的相对路径及行号读取适用范围。任务提示是定位线索。未给具体方向时根据有效优先级、未结承诺和依赖选下一步。说明用户收益、验收依据、红线和停止条件。无授权只读，不能靠接手续权。
 2. 开工核实分工。多会话写入先 claim，写前核实仍持有认领，完成 release。独立需求先查重。补充、缺陷沿用原项，插单记录实际中断的目标、停点和恢复条件。插单结束仅提示符合条件的有效项。自检或用户要求对齐时核实范围，不做实时广播。局部恢复不能解冻其余任务。
 3. **由 Codex 主动维护**。在决定、验收、失败、切换或完成时原位更新项目原生 Spec 和 Checklist，已有编号不转录。维护 .delivery/project.json 中受影响的 focus 定位和下一步，移除已撤任务和失效引用。已明确决定直接按授权维护，仅待议部分评审。检查失败和未验不能写成通过。证据按项目约定保存，复用唯一引用。相关决定造成的来源差异经核对后用 align 标记，不可无依据接受整批变化。
 4. 需要查漏时运行 audit，从独立的现行规范集合、附件、未编号增量对比活动清单。核对同编号改义、无任务、失败漏记、无证通过和旧项回流。工具只识别已登记源及结构化记录，人工核实未登记文字、真实版本与证据。无理由消失标待核，不自行恢复或取消。明确撤销移出活动范围和分母，暂停保留。取消方案不取消业务目标。重新核验受影响范围，不重跑无关项。
 5. 复盘功能收益、反例、退化及下一步。无新依据就停止当前尝试，必要前置写返回条件。修正现行入口。只在明确交出或另有归档要求时按项目契约集中核对一次，核验项目归档副本后清理指定的过期材料，保留原始失败。日常不主动读档、不发布。无正式包的接手从当前清单、版本、修改、认领和最新同范围证据恢复。缺件明示，失联不接管。
-6. 问数按本项目质量入口核对环境、权限、World、版本、Oracle、预算、模型实际输入、调用、回执和最终交付。不得从题号或样例倒推生产规则。保留失败和用户条件。区分依赖、信息供给、Harness、模型、评测器与业务契约。供给和纠错路径充分仍误判就停止本层追分。评分改判、工程回归、用户效果分别报告。不擅自补跑实发。
 
 ## 命令
 
-在发行目录运行 `python3 flow.py install` 安装当前用户的脚本、看板模板和本文。下文 flow 指 `python3 "${XDG_DATA_HOME:-$HOME/.local/share}/codex-delivery/flow.py"`。除 install、status、audit、publish、verify、detach 外，参数使用一个 JSON 对象，支持标准输入。仅执行可信本机项目，先审阅配置，禁止写入凭据和原始业务日志。
+从相应框架发行目录安装。Delivery Foundry 运行 `python3 delivery/flow.py install`，Agent Foundry 运行 `python3 scripts/delivery/flow.py install`。在项目根运行 `delivery --version` 核对版本，`delivery guide` 查阅匹配的说明。共享模式的绑定、认领、记录与对齐等操作通过标准输入接收 JSON，查询和看板命令直接使用命令行参数。仅执行可信本机项目，先审阅配置，禁止写入凭据和原始业务日志。
 
-- flow bind < 项目映射.json。必填 project、framework、goal、scope、limits 字符串列表、specs 相对路径列表、checklist 相对路径。可选 rules 路径列表、catalogs 路径到表格首列 ID 正则或 behavior 的映射、focus 数组（id/title/status/anchor/next，anchor 为清单唯一定位短语，可补 restore/owner/evidence/stop）、receipts 受信相对路径列表、coverage 已知范围说明。首次只在核实权威来源后执行。登记包含 AGENTS.md 入口和本地摘要。detach 移除绑定，保留业务材料。新机重新 install 并复核来源，缺基线时不声称完整。数据默认在 ~/.local/share/codex-delivery。活动索引按需重建。
-- flow status 或 flow audit --id 编号。flow align 接收 stamp、files（已核实的相对路径列表）、decision（决定依据），只确认指定差异。回执 JSON 对象或数组需 project/scope/id/run/result，失败为 failed。仅登记同批次稳定输出，版本、数据、环境变化要更换 scope。真实证据仍按原项目指引核实。
-- flow claim 接收 id、owner、area（共享模块或契约标识数组）。同机同一 Git 仓共享认领。保存返回 token 用于 record 和 release，release 接收 id、token。takeover 另需 previous 原认领 token、decision 明确接管依据、checkpoint 核实过的现场停点。由集成者核实合入版本，进度不自动跨树合并。工具不能阻止外部直接编辑。
-- 原生条款在原处维护。仅项目允许追加条款时可用 flow record。传最新 stamp 以及 op。new 需 title、criterion、decision、owner、next，按标题生成稳定 ID，写入首份 Spec 和活动清单。后续传 id。progress 更新 next、reason、stop、owner、status、reviewed（已核失败运行号）。已撤项不能凭旧指令重建。用户明确重新提出同名需求时，new 另传 reopen 为已撤 ID，decision 引用新决定。pause 传 restore、decision，resume 需 decision。change 修改 criterion、decision，cancel 传 decision。fail 和 accept 需 evidence（项目内证据文件）、version。accept 另需 oracle 和 integrated 为 yes，仅在人工验证当前集成版本和独立判据后使用。如有认领附 token。提交前重读 stamp。原生项目不允许追加时不用 record。
-- 交出优先使用 session-handoff。缺工具时按项目要求核对一次归档，再用 flow handoff，传 stamp、可选 out（缺省在 .delivery/handoffs/ 创建独立目录，也可显式指定工作区外新目录）、note（已验与未验、版本和本地修改、停点、分工、缺件、下一步）、files（只列明确获准的脱敏证据，可点名 .delivery/evidence/ 下的单个文件，不能附定位表）、missing（已知缺件）。flow receive 传 out 核实摘要和现场。摘要不证明来源可信。跨机另经可信渠道核对入口和清单。交接不代表业务通过。
+- delivery bind < 项目映射.json。必填 project、framework、goal、scope、limits 字符串列表、specs 相对路径列表、checklist 相对路径。可选 rules 路径列表、catalogs 路径到表格首列 ID 正则或 behavior 的映射、focus 数组（id/title/status/anchor/next，anchor 为清单唯一定位短语，可补 restore/owner/evidence/stop）、receipts 受信相对路径列表、coverage 已知范围说明。首次只在核实权威来源后执行。登记包含 AGENTS.md 入口和本地摘要。detach 移除绑定，保留业务材料。新机重新 install 并复核来源，缺基线时不声称完整。数据默认在 ~/.local/share/codex-delivery。活动索引按需重建。
+- delivery status 或 delivery audit --id 编号。delivery align 接收 stamp、files（已核实的相对路径列表）、decision（决定依据），只确认指定差异。回执 JSON 对象或数组需 project/scope/id/run/result，失败为 failed。仅登记同批次稳定输出，版本、数据、环境变化要更换 scope。真实证据仍按原项目指引核实。
+- delivery claim 接收 id、owner、area（共享模块或契约标识数组）。同机同一 Git 仓共享认领。保存返回 token 用于 record 和 release，release 接收 id、token。takeover 另需 previous 原认领 token、decision 明确接管依据、checkpoint 核实过的现场停点。由集成者核实合入版本，进度不自动跨树合并。工具不能阻止外部直接编辑。
+- 原生条款在原处维护。仅项目允许追加条款时可用 delivery record。传最新 stamp 以及 op。new 需 title、criterion、decision、owner、next，按标题生成稳定 ID，写入首份 Spec 和活动清单。后续传 id。progress 更新 next、reason、stop、owner、status、reviewed（已核失败运行号）。已撤项不能凭旧指令重建。用户明确重新提出同名需求时，new 另传 reopen 为已撤 ID，decision 引用新决定。pause 传 restore、decision，resume 需 decision。change 修改 criterion、decision，cancel 传 decision。fail 和 accept 需 evidence（项目内证据文件）、version。accept 另需 oracle 和 integrated 为 yes，仅在人工验证当前集成版本和独立判据后使用。如有认领附 token。提交前重读 stamp。原生项目不允许追加时不用 record。
+- 交出优先使用 session-handoff。缺工具时按项目要求核对一次归档，再用 delivery handoff，传 stamp、可选 out（缺省在 .delivery/handoffs/ 创建独立目录，也可显式指定工作区外新目录）、note（已验与未验、版本和本地修改、停点、分工、缺件、下一步）、files（只列明确获准的脱敏证据，可点名 .delivery/evidence/ 下的单个文件，不能附定位表）、missing（已知缺件）。delivery receive 传 out 核实摘要和现场。摘要不证明来源可信。跨机另经可信渠道核对入口和清单。交接不代表业务通过。
 - 宪法原文由项目配置的 constitution 数组指定。每项用 file 指向 rules 或 specs 中的现行文档，heading 填唯一二级标题（不含 ##），kind 取 goal（目标）、main（展开的红线）或 detail（折叠的依据）。只选可展示的章节。标题缺失、重复或章节为空时停止发布。调整指令在 Codex 执行，维护后按授权重新生成快照。
 - 回执与项目按 project、scope、version 匹配。多环境项目在配置和回执中同时声明 environment，或让 scope 唯一标识环境。环境不符不借用，缺少一侧标识先核实。
-- flow publish 项目路径 --out 项目路径/.delivery/dashboard/index.html。仅按用户授权发布，先核实映射、证据、脱敏范围。flow verify 使用相同参数。快照离线可用，不连接业务系统，页面截至时间非实时。失败时不要分发旧版，已清除资料涉及旧页时撤下该页。重新核实再发布。发布后核对已知范围、项目身份及复制文本。
+- 共享模式使用 delivery publish 项目路径 --out 项目路径/.delivery/dashboard/index.html。仅按用户授权发布，先核实映射、证据、脱敏范围。delivery verify 使用相同参数。快照离线可用，不连接业务系统，页面截至时间非实时。失败时不要分发旧版，已清除资料涉及旧页时撤下该页。重新核实再发布。发布后核对已知范围、项目身份及复制文本。
 
 ## 适用范围与更新
 
@@ -37,9 +40,9 @@
 - 失败回执带 version、detail、owner。version 对应任务 version 或接入映射 receiptVersion，来自同版同范围才转为失败。以 @ 开头的回执相对项目 .delivery/state/，不复制原始回执到仓库。换机缺此文件时标缺件，先恢复或按项目决定撤销对应登记。仅明确核过的运行号写入 reviewed。其他版本的历史结果只作待核提醒。
 - 配置或原生清单变动后查看 status，在核对决定和受影响项后用 align 对齐指定来源。仅变更已登记停点时 files 使用原生清单相对路径。不要用对齐消除未经审查的差异。交接前核实原生清单、验收索引、失败历史和未提交变动。清单为主，页面只有获准发布时更新。
 
-## 0.7 的实际操作
+## 绑定与共享模式操作
 
-新项目从 AGENTS.md 和 .delivery/project.json 进入 docs/CHECKLIST.md。源码目录的 flow.py 可直接运行。首次接入在项目根核对原件后执行 `python3 "$FLOW" bind < .delivery/project.json`，其中 FLOW 指向发行工具绝对路径。旧项目先备份旧绑定、当前状态及归档，按下述方法迁移。首次 bind 只存定位摘要，旧基线没有全文范围摘要时，先读原件再用 align 补齐。install 遇不同版本会停止，试用可设置独立 XDG_DATA_HOME，后续命令使用同一目录。
+新项目从 AGENTS.md 和 .delivery/project.json 进入 docs/CHECKLIST.md。先安装对应框架。首次接入在项目根核对原件后执行 `delivery bind < .delivery/project.json`。没有项目映射时用 delivery --framework agent bind 或 delivery --framework delivery bind 显式选择。旧项目先备份旧绑定、当前状态及归档，按下述方法迁移。首次 bind 只存定位摘要，旧基线没有全文范围摘要时，先读原件再用 align 补齐。install 遇不同版本会停止，试用可设置独立 XDG_DATA_HOME 和 XDG_BIN_HOME，后续命令使用同一目录。
 
 - 仅说继续时，status 的 main 是按已核 focus 顺序选出的可执行候选。必须按用户最新明确决定、当前规则、有效 Spec、原清单和实际修改复查。无候选先看 alerts。focus 只投影需要展示的原文，按原件定位，不把目录行当完成率。多范围用独立稳定子项 ID，保留原编号、适用版本与证据。未编号承诺用原文定位，非唯一先核。删除行不自动取消。对规则和未编号增量的影响由 Codex 逐条判断，只有受影响的结论重验。
 - 同名的独立目标在 new 加稳定 objective，补充用 change，原缺陷用 progress 保留原 ID 和失败。咨询只读。claim 可加 part 区分同需求的独立工作，area 使用规范化的相对模块路径或共享契约标识。整项与子项、父路径与子路径互斥。release 用返回的完整 id。各自更新独立子项，核实际集成并结束子项认领后才能验整项。关联不等于认领。
@@ -77,15 +80,46 @@ migrate 仅另获授权后使用。先保全未提交差异和旧清单，逐项
 迁移不会改写其他人的工作树。旧分树可能尚无接续工具提示。为明确获准接入的独立分树，在该树根目录使用下面的开工提示。已有 AGENTS.override.md 时保留原件，按授权合入提示，不能覆盖。无权限改分树时将相同提示作为新会话的工作目录说明。不要复制权威绑定、清单或审批结论。
 
 <!-- linked-worktree-entry -->
-请先读本树 AGENTS.md 和适用模块规则，保留其全部约束。当前是 Git 关联工作树。活动清单路径、最新决定和分工须从权威检出核实。先执行 git rev-parse --path-format=absolute --git-common-dir，普通主检出的 .git 所在父目录是权威根。读该根的 AGENTS.md、.delivery/project.json 及其中 checklist 指向的原件。在本树执行 python3 "${XDG_DATA_HOME:-$HOME/.local/share}/codex-delivery/flow.py" status 核对差异。分树旧清单只作线索。没有唯一主线时先对照权威清单页首和各节决定，比较候选各自的授权、优先级、依赖和最新进展，说明先后依据。章节顺序和绑定摘要不代表用户优先级。权威根、绑定或工具不明时报告缺口，不自行新建或接管。实际改动与集成分别核实。
+请先读本树 AGENTS.md 和适用模块规则，保留其全部约束。当前是 Git 关联工作树。活动清单路径、最新决定和分工须从权威检出核实。先执行 git rev-parse --path-format=absolute --git-common-dir，普通主检出的 .git 所在父目录是权威根。读该根的 AGENTS.md、.delivery/project.json 及其中 checklist 指向的原件。在本树执行 delivery status 核对差异。分树旧清单只作线索。没有唯一主线时先对照权威清单页首和各节决定，比较候选各自的授权、优先级、依赖和最新进展，说明先后依据。章节顺序和绑定摘要不代表用户优先级。权威根、绑定或工具不明时报告缺口，不自行新建或接管。实际改动与集成分别核实。
 <!-- /linked-worktree-entry -->
 
-## 项目本机资料
+## 共享模式的项目本机资料
 
 安装会创建用户命令 `~/.local/bin/delivery`（可设 XDG_BIN_HOME）。确保该目录在 PATH 中。每个项目在根目录执行 `delivery status` 和 `delivery dashboard`，首次按命令生成，过期时核实来源后执行 `delivery dashboard --refresh`。无桌面加 `--no-open`。页面在 `.delivery/dashboard/index.html`，快照只包含本项目。无需服务。不要公开本机页面。
 
-共享文件仅 `.delivery/project.json`。根 .gitignore 需要依次包含 `/.delivery/*` 和 `!/.delivery/project.json`。禁止强制添加本机资料。常规检查和上下文检索跳过其余子目录，包括 state、dashboard、archives、handoffs、tmp 和 evidence。仅在有依据时读取指定的脱敏回执或原件。Git 忽略不是备份，清理、换机或重新克隆前另行备份这些目录并核对摘要。
+在 .delivery 中仅共享 `project.json`。根 .gitignore 需要依次包含 `/.delivery/*` 和 `!/.delivery/project.json`。禁止强制添加本机资料。常规检查和上下文检索跳过其余子目录，包括 state、dashboard、archives、handoffs、tmp 和 evidence。仅在有依据时读取指定的脱敏回执或原件。Git 忽略不是备份，清理、换机或重新克隆前另行备份这些目录并核对摘要。
 
 迁移旧版前确认没有活动认领。备份原绑定及用户目录的 trees、projects 和旧归档，保留原件。按原项目、target 和 scope 逐项核对后把共享绑定转入 project.json，基线、local.json、回执放入 state，证据定位表放入 evidence/index.json。核实归档回执及摘要后按原相对路径复制到 archives 的独立批次。更新项目规则后仅对实际变更的来源执行 align。核对状态、原始失败、归档和看板后再停用旧入口。遇冲突不得覆盖。
 
 本机证据仅用于核对、回执和获准交接。共享验收操作使用仓内可复核的脱敏证明，不能把私人记录写进共享验收结论。
+
+## 项目级 Skill
+
+首次 `scaffold.py init --apply` 或 Delivery Foundry 的 `bind` 安装三个独立副本。已绑定项目在根目录执行 `delivery skills` 预览，`delivery skills diff` 查看项目与框架文本的差异，`delivery skills sync` 同步本项目。安装或回退工具不扫描项目。升级工具后逐项目同步，不需要重新绑定。
+
+- `$delivery-new` 从当前讨论登记独立需求，先查重，待定方案留在 Spec 中，默认不开工。也可发送 `/delivery-new` 或「把刚才讨论的内容新建为独立需求」。
+- `$delivery-check R03` 核对当前范围和进度，保留轻量检查的会话差异。对话简写为 `/delivery-check` 或「检查需求」。
+- `$delivery-update R03` 按证据维护当前进展。可发 `/delivery-update R03` 或「更新清单 R03」。斜杠写法是项目消息约定，客户端未转发时使用 Skill 选择器或自然语言。
+- 直接审阅和修改 `.agents/skills/delivery-new/SKILL.md`、`.agents/skills/delivery-check/SKILL.md` 与 `.agents/skills/delivery-update/SKILL.md`。三份文件及仅含发行内容摘要的 `.agents/delivery-skills.json` 随项目管理。不要把本机标识、会话记录和业务证据写进 Skill。保留名称和目录对应关系。修改后在项目根新会话复核加载路径和行为。
+- 同步时 install 表示首次安装，current 表示与发行文本一致，upgrade 表示原副本未经修改，可安全更新。modified 和 deleted 保留项目选择，按 diff 审查后手动合并；恢复为框架原文后再同步即可跟随框架。无记录的同名目录、根 Skill 目录中重名声明、同名个人安装和目标链接会阻止写入。不要通过删除别人的 Skill 解决冲突。
+
+## 个人需求工作台
+
+个人项目首次在主仓运行 `delivery manage enable`，之后直接打开 `.delivery/dashboard/index.html`。用户级 systemd 在回环地址等待连接，浏览器打开时唤起本项目的 Python 工作台，无请求 180 秒后进程退出。需要正在运行的 Linux 或 WSL 用户会话。入口含本机访问凭据，不分享、不上传，换机后重新启用。用 `delivery manage disable` 移除本项目启动配置和入口，保留需求与证据。
+
+项目通过 `delivery-new` 登记新需求，通过 `delivery-check` 核对现行需求，通过 `delivery-update` 维护开发进展。详细步骤以项目 .agents/skills 中对应的 SKILL.md 为准。
+
+日常用 `delivery update Rxx` 核对原件和 revision，向 `delivery update Rxx --apply` 提交变化。仅改摘要或下一步可先用 `delivery update Rxx --brief`。管理操作用 `delivery manage list` 和 `delivery manage apply`。
+
+已有子项可同批传 `"progress":[[1,2,false,"首次导出漏行，修复后双页通过，仍缺空页。见回归记录第 3 项"]]`。主项号和子项号从 1 起，最后两项为完成标记和当前依据。保留关键失败、修复、复验范围及未完成部分。用 readback.verifiedSteps 对照保存结果，openSteps 区分有无依据的未完成项。增删改名另用 groups，index 从 0 起，steps 传该组全部子项。范围重排另用 reframe。不可混用。按需用 `delivery update Rxx --step 1.2` 查看当前和被替换的依据。
+
+需求详情点击五个阶段查看对应内容，点「需求概览」返回。页面可见时每四秒检查本机版本，恢复焦点也检查。资料有变化才重新加载，编辑中保留草稿并提示冲突。页面不读取对话或替开发会话登记成果。正式浏览器验收先按项目 Skill 使用 `delivery trial`，用 `delivery finish Rxx` 核对证据缺口，业务验收由负责人确认。
+
+个人模式下新建需求由索引及相应目录核验，align 的 continueFrom 可引用对应子清单和 Spec 的唯一原文。已收起需求先恢复再决定是否接续。与认领重叠的修改由原持有人用 apply 在标准输入中提供认领凭据，覆盖所有写入路径。发生进程中断后用 manage list 检查恢复结果，若有外部冲突先核实原件。
+
+负责人视角先说明使用场景、交付目标、实测结果、待核风险和下一步。个人需求 Spec 可用「使用场景：」「交付目标：」，清单头部可用「实测结果：」「待核风险：」，各占一行。主项在原标准后可加「 ｜用户目标：」及简明说明。delivery next --id 按需返回 owner。delivery update 可随 revision 更新单行 outcome、risk、next，不能借此变更原标准。页面展开目标查看原标准和开发依据。
+显式更新会复查旧清单是否需要补齐。可随 revision 传 goals 数组，每条含从零开始的 index 和单行 goal。仅刷新说明时省略 groups，不修改原标准、勾选或开发依据。
+
+## 从当前会话新建独立需求
+
+在讨论需求的原会话使用 `$delivery-new`，或输入「把刚才讨论的内容新建为独立需求」。个人项目运行 `delivery new` 只读预览活动目标和 revision。对比可能重叠的原件后，用 `delivery new --apply` 从标准输入提交 JSON，字段为 revision、title、spec（不带标题）、checks（非空验收文字数组）、next。所有验收初始未勾选，状态为待确认。一次保存索引、Spec、Checklist 和本机会话关联。仅从当前 Codex 会话环境识别关联，缺失时不写入。相同名称或版本冲突会停止，不自动覆盖、合并、恢复、对齐基线或启动开发。页面手动新建仍可独立使用。

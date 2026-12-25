@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Guided, local-only scaffold. Existing projects are planned, never overwritten."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -14,8 +15,9 @@ QUESTIONS = {
     "authorization": "What environments/actions are authorized and what needs approval?",
 }
 CORE_SKILLS = ("goal-driven-development", "goal-aligned-design", "codebase-design")
+PROJECT_SKILLS = ("delivery-check", "delivery-update", "delivery-new")
 TARGETS = ("AGENTS.md", "docs/spec.md", "docs/CHECKLIST.md", "docs/archive/README.md") + tuple(
-    f".agents/skills/{name}/SKILL.md" for name in CORE_SKILLS)
+    f".agents/skills/{name}/SKILL.md" for name in CORE_SKILLS + PROJECT_SKILLS) + (".agents/delivery-skills.json",)
 
 def inventory(root):
     found = []
@@ -29,11 +31,11 @@ def inventory(root):
     return sorted(set(found))
 
 def render(answers):
-    spec = "# Current spec\n\n" + "\n\n".join(
+    spec = "# Current spec\n\nDescribe the affected user, their difficulty and the observable improvement before implementation details.\n\n" + "\n\n".join(
         f"## {question}\n\n{answers[key]}" for key, question in QUESTIONS.items()) + "\n"
     checklist = """# Current acceptance and work checklist
 
-Record stable ID, conditions, normal entry, expected result, negatives, status, version, coverage and evidence. Keep the historical result when related changes require recheck. No criterion is passed without evidence. Separate permanent acceptance from implementation tasks.
+Lead with the user-visible result. State observed effects, remaining risks and the next step separately. Record stable ID, conditions, normal entry, expected result, negatives, status, version, coverage and evidence. Keep the historical result when related changes require recheck. No criterion is passed without evidence. Separate permanent acceptance from implementation tasks.
 
 | ID | Acceptance criterion and evidence | State |
 | --- | --- | --- |
@@ -42,11 +44,14 @@ Record stable ID, conditions, normal entry, expected result, negatives, status, 
 ## Active work
 - Confirm baseline and refine acceptance from Spec without lowering scope; select the highest-value authorized stage.
 """
+    copies = {name:(HERE / f"delivery/skills/{name}/SKILL.md").read_text() for name in PROJECT_SKILLS}
+    hashes = {name:hashlib.sha256(data.encode()).hexdigest() for name,data in copies.items()}
     return dict(zip(TARGETS, [
         (HERE / "templates/AGENTS.md").read_text(), spec, checklist,
         (HERE / "templates/archive.md").read_text(),
-        *((HERE / f"skills/{name}/SKILL.md").read_text() for name in CORE_SKILLS)
-    ]))
+        *((HERE / f"skills/{name}/SKILL.md").read_text() for name in CORE_SKILLS),
+        *copies.values(), json.dumps(hashes,indent=2)+"\n"
+    ],strict=True))
 
 def validate_answers(data):
     if not isinstance(data, dict) or set(data) != set(QUESTIONS):
@@ -104,6 +109,10 @@ def main():
     if not args.apply:
         print("Dry run: " + ", ".join(files) + "\nReview answers; rerun with --apply to create files.")
         return
+    from delivery.maintenance import skill_conflicts
+    conflicts = skill_conflicts(root)
+    if conflicts:
+        ap.error("同名 Skill 冲突，未写入 " + ", ".join(conflicts))
     for n, p in paths.items():
         p.parent.mkdir(parents=True, exist_ok=True)
         with p.open("x", encoding="utf-8") as out:

@@ -16,12 +16,26 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
-VERSION = "0.7"
+if __name__ == "__main__" and sys.flags.isolated:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 HOME = Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local/share") / "codex-delivery"
 CONFIG = ".delivery/project.json"
 IGNORE = "/.delivery/*\n!/.delivery/project.json\n"
 BOARD = ".delivery/dashboard/index.html"
 TAG = "<!-- delivery:"
+# Match only the exact generated paragraphs when detaching older projects.
+TURN_PREFIX = '每条消息处理项目任务前运行一次 `delivery check --brief`，无变化静默继续，增量未列出的需求仍有效。退出项停止沿用，相关变化用 `delivery next --id Rxx` 核对。上下文缺失或检查失败先核实，不按记忆写入。默认不加载历史。\n明确新建独立需求（`$delivery-new`、`/delivery-new` 或「新建需求」）按 [.agents/skills/delivery-new/SKILL.md](.agents/skills/delivery-new/SKILL.md) 执行。仅讨论不登记。\n显式检查（`$delivery-check`、`/delivery-check`、`/check`、检查需求）跳过轻量检查，按 [.agents/skills/delivery-check/SKILL.md](.agents/skills/delivery-check/SKILL.md) 执行。'
+LEGACY_TURNS = (TURN_PREFIX + '日常开发有可核实成果、失败或明确变更，或收到 `$delivery-update`、`/delivery-update`、`/update`、更新清单时，按 [.agents/skills/delivery-update/SKILL.md](.agents/skills/delivery-update/SKILL.md) 执行。只读任务不写业务资料。\n',
+                TURN_PREFIX + '锁定本轮活动需求。用户明确决定或调整范围、开发步骤变化、取得验证结果或出现阻塞时，回复前主动按 [.agents/skills/delivery-update/SKILL.md](.agents/skills/delivery-update/SKILL.md) 增量维护并回读，不等口令。部分意见保持待定。收到 `$delivery-update`、`/delivery-update`、`/update` 或更新清单时复盘当前需求。仅接续、只读、纯咨询或无变化不写业务资料，不自动验收或归档。\n')
+LEGACY_TURNS += (TURN_PREFIX + '锁定本轮活动需求。用户明确决定或调整范围、开发步骤变化、取得验证结果或出现阻塞时，回复前主动按 [.agents/skills/delivery-update/SKILL.md](.agents/skills/delivery-update/SKILL.md) 增量维护并回读，不等口令。部分意见保持待定。收到 `$delivery-update`、`/delivery-update`、`/update` 或更新清单时逐项复盘讨论、Spec、验收、进展、证据与接续条件，主动补齐有依据的遗漏，报告未核范围。接续时按 delivery-check 核对目标、现场、待决策和可推进边界，子项数不代表总体开发进度。仅接续、只读、纯咨询或无变化不写业务资料，不自动验收或归档。\n',)
+LEGACY_TURNS += (TURN_PREFIX + '锁定本轮活动需求。用户明确决定或调整范围、开发步骤变化、取得验证结果或出现阻塞时，回复前主动按 [.agents/skills/delivery-update/SKILL.md](.agents/skills/delivery-update/SKILL.md) 增量维护并回读，不等口令。部分意见保持待定。收到 `$delivery-update`、`/delivery-update`、`/update` 或更新清单时逐项复盘讨论、Spec、验收、进展、证据与接续条件，主动补齐有依据的遗漏，报告未核范围。明确接手或首次确定开发归属时，按 delivery-check 用 `delivery next --id Rxx --resume` 关联并读摘要。仅接续用轻检和该摘要即可，不是全量自查，不重复跑 delivery check 或 delivery status。只查看或要求只读时改用 `--brief`，不关联。先引导最重要的取舍，建议改变时说明原建议、理由和影响。子项数不代表总体开发进度。仅接续、只读、纯咨询或无变化不写业务资料，不自动验收或归档。\n',)
+LEGACY_TURNS += (TURN_PREFIX + '锁定本轮活动需求。用户明确决定或调整范围、开发步骤变化、取得验证结果或出现阻塞时，回复前主动按 [.agents/skills/delivery-update/SKILL.md](.agents/skills/delivery-update/SKILL.md) 增量维护并回读，不等口令。部分意见保持待定。收到 `$delivery-update`、`/delivery-update`、`/update` 或更新清单时逐项复盘讨论、Spec、验收、进展、证据与接续条件，主动补齐有依据的遗漏，报告未核范围。接手或为明确的已有需求实际制作产物、改代码、执行验证时，先用 `delivery next --id Rxx --resume` 关联并读摘要。用途和动作分开判断。讨论用原型、示例或试验有实际产出也要关联，按 delivery-update 仅记录其真实验证范围，不计作产品实现或验收。用户禁止关联、禁止记录或限只读时遵守相应限制。仅接续用轻检和该摘要即可，不是全量自查，不重复跑 delivery check 或 delivery status。只查看或要求只读时改用 `--brief`，不关联。先引导最重要的取舍，建议改变时说明原建议、理由和影响。子项数不代表总体开发进度。仅接续、只读、纯咨询或无变化不写业务资料，不自动验收或归档。\n',)
+LEGACY_TURNS += (TURN_PREFIX + '锁定本轮活动需求。用户明确决定或调整范围、开发步骤变化、取得验证结果或出现阻塞时，回复前主动按 [.agents/skills/delivery-update/SKILL.md](.agents/skills/delivery-update/SKILL.md) 增量维护并回读，不等口令。部分意见保持待定。按最新明确范围核对排除项和独立验收目标，按实际证据维护开发阶段，分开报告阶段和业务验收。收到 `$delivery-update`、`/delivery-update`、`/update` 或更新清单时逐项复盘讨论、Spec、验收、进展、证据与接续条件，主动补齐有依据的遗漏，报告未核范围。接手或为明确的已有需求实际制作产物、改代码、执行验证时，先用 `delivery next --id Rxx --resume` 关联并读摘要。用途和动作分开判断。讨论用原型、示例或试验有实际产出也要关联，按 delivery-update 仅记录其真实验证范围，不计作产品实现或验收。用户禁止关联、禁止记录或限只读时遵守相应限制。仅接续用轻检和该摘要即可，不是全量自查，不重复跑 delivery check 或 delivery status。只查看或要求只读时改用 `--brief`，不关联。先引导最重要的取舍，建议改变时说明原建议、理由和影响。子项数不代表总体开发进度。仅接续、只读、纯咨询或无变化不写业务资料，不自动验收或归档。\n',)
+LEGACY_TURNS += (TURN_PREFIX + '锁定本轮活动需求。开始浏览器实机验收前主动按 delivery-update 绑定验收项，操作成功和失败都自动留存脱敏业务页面截图，不等口令。用户明确决定或调整范围、开发步骤变化、取得验证结果或出现阻塞时，回复前主动按 [.agents/skills/delivery-update/SKILL.md](.agents/skills/delivery-update/SKILL.md) 增量维护并回读，不等口令。部分意见保持待定。按最新明确范围核对排除项和独立验收目标，按实际证据维护开发阶段，分开报告阶段和业务验收。收到 `$delivery-update`、`/delivery-update`、`/update` 或更新清单时逐项复盘讨论、Spec、验收、进展、证据与接续条件，主动补齐有依据的遗漏，报告未核范围。接手或为明确的已有需求实际制作产物、改代码、执行验证时，先用 `delivery next --id Rxx --resume` 关联并读摘要。用途和动作分开判断。讨论用原型、示例或试验有实际产出也要关联，按 delivery-update 仅记录其真实验证范围，不计作产品实现或验收。用户禁止关联、禁止记录或限只读时遵守相应限制。仅接续用轻检和该摘要即可，不是全量自查，不重复跑 delivery check 或 delivery status。只查看或要求只读时改用 `--brief`，不关联。先引导最重要的取舍，建议改变时说明原建议、理由和影响。子项数不代表总体开发进度。仅接续、只读、纯咨询或无变化不写业务资料，不自动验收或归档。\n',)
+LEGACY_TURNS += (TURN_PREFIX + '锁定本轮活动需求。浏览器实机验收使用 delivery trial 入口运行原脚本，先核对主项、实测行、站点和允许留图的结果区域。按 delivery-update 核对 trialEvidence，缺图不能报材料齐全。用户明确决定或调整范围、开发步骤变化、取得验证结果或出现阻塞时，回复前主动按 [.agents/skills/delivery-update/SKILL.md](.agents/skills/delivery-update/SKILL.md) 增量维护并回读，不等口令。部分意见保持待定。按最新明确范围核对排除项和独立验收目标，按实际证据维护开发阶段，分开报告阶段和业务验收。收到 `$delivery-update`、`/delivery-update`、`/update` 或更新清单时逐项复盘讨论、Spec、验收、进展、证据与接续条件，主动补齐有依据的遗漏，报告未核范围。接手或为明确的已有需求实际制作产物、改代码、执行验证时，先用 `delivery next --id Rxx --resume` 关联并读摘要。用途和动作分开判断。讨论用原型、示例或试验有实际产出也要关联，按 delivery-update 仅记录其真实验证范围，不计作产品实现或验收。用户禁止关联、禁止记录或限只读时遵守相应限制。仅接续用轻检和该摘要即可，不是全量自查，不重复跑 delivery check 或 delivery status。只查看或要求只读时改用 `--brief`，不关联。先引导最重要的取舍，建议改变时说明原建议、理由和影响。子项数不代表总体开发进度。仅接续、只读、纯咨询或无变化不写业务资料，不自动验收或归档。\n',)
+TURN = TURN_PREFIX + '锁定本轮活动需求。按变化维护交付模板并核对 lint 回执，示例仅按需用 delivery template 读取。浏览器实机验收使用 delivery trial 入口运行原脚本，先核对主项、实测行、站点和允许留图的结果区域。按 delivery-update 核对 trialEvidence，缺图不能报材料齐全。用户明确决定或调整范围、开发步骤变化、取得验证结果或出现阻塞时，回复前主动按 [.agents/skills/delivery-update/SKILL.md](.agents/skills/delivery-update/SKILL.md) 增量维护并回读，不等口令。部分意见保持待定。按最新明确范围核对排除项和独立验收目标，按实际证据维护开发阶段，分开报告阶段和业务验收。收到 `$delivery-update`、`/delivery-update`、`/update` 或更新清单时逐项复盘讨论、Spec、验收、进展、证据与接续条件，主动补齐有依据的遗漏，报告未核范围。接手或为明确的已有需求实际制作产物、改代码、执行验证时，先用 `delivery next --id Rxx --resume` 关联并读摘要。用途和动作分开判断。讨论用原型、示例或试验有实际产出也要关联，按 delivery-update 仅记录其真实验证范围，不计作产品实现或验收。用户禁止关联、禁止记录或限只读时遵守相应限制。仅接续用轻检和该摘要即可，不是全量自查，不重复跑 delivery check 或 delivery status。只查看或要求只读时改用 `--brief`，不关联。先引导最重要的取舍，建议改变时说明原建议、理由和影响。子项数不代表总体开发进度。仅接续、只读、纯咨询或无变化不写业务资料，不自动验收或归档。\n'
+LEGACY_TURNS += (TURN,)
+TURN = TURN.replace("用户明确决定或调整范围、", "调研改变已有建议、用户明确决定或调整范围、").replace("按最新明确范围核对", "新证据推翻旧建议时同步更新未定建议和依据，调研与正式验收分记。按最新明确范围核对")
 ENTRY = """<!-- delivery:start -->
 ## 需求接续
 正常开工、继续、切换和自检时，在项目根运行 `python3 "${XDG_DATA_HOME:-$HOME/.local/share}/codex-delivery/flow.py" status`，按输出的现行入口核实，并读取同目录 GUIDE.md。显式指定任务优先。重要决定、结果、失败、插单或交接时主动维护原清单与证据。用户要求对齐时重读有效范围。咨询只读。工具不可用时按本项目现行规则接续，标明协作状态未知，不抢占写入。历史归档默认不加载。
@@ -94,9 +108,27 @@ def require(ok, reason):
         raise ValueError(reason)
 
 
+def personal(root):
+    config = root / CONFIG
+    return (config.is_file() and config.resolve() == config
+            and read(config).get("mode") == "personal")
+
+
+def project_key(root):
+    # Receipt identity travels with the project. Locks and claims stay checkout-specific.
+    if not personal(root):
+        return data_key(root)
+    key = read(root / CONFIG)["workspaceId"]
+    require(re.fullmatch("[a-f0-9]{20}", key), "个人项目标识无效")
+    return key
+
+
 def local(root, name):
     require(name and not Path(name).is_absolute(), "需要项目相对路径")
-    require(Path(name).parts[:1] != (".delivery",) or name == CONFIG,
+    require(Path(name).parts[:1] != (".delivery",) or name == CONFIG
+            or (personal(root) and re.fullmatch(
+                r"\.delivery/(?:CHECKLIST|CONSTITUTION|requirements/R[0-9]+/(?:SPEC|CHECKLIST)|reference/docs/[\w./-]+)\.md",
+                name)),
             "本机资料不能作为共享来源")
     path = (root / name).resolve()
     require(
@@ -143,6 +175,12 @@ def private_dir(root, name):
 
 
 def ensure_ignored(root):
+    if personal(root):
+        path = private_dir(root, ".gitignore")
+        if not path.exists():
+            atomic(path, "*\n")
+        check_layout(root)
+        return
     path = local(root, ".gitignore")
     text = path.read_text() if path.exists() else ""
     if IGNORE not in text:
@@ -159,11 +197,17 @@ def check_layout(root):
         require(not (root / ".delivery" / file).is_symlink(), "本机文件不可使用链接")
     if git(root, "rev-parse", "--show-toplevel") == str(root):
         tracked = git_paths(root, "ls-files", "-z", "--", ".delivery")
-        require(not tracked - {CONFIG}, "本机资料已被 Git 跟踪，请先核对")
+        private = personal(root)
+        require(not tracked - (set() if private else {CONFIG}), "本机资料已被 Git 跟踪，请先核对")
         probes = [".delivery/" + name + "/probe" for name in
                   ("state", "dashboard", "archives", "evidence", "handoffs", "tmp")]
         probes += [BOARD, ".delivery/state/local.json", ".delivery/evidence/index.json"]
         ignored = git(root, "check-ignore", "--no-index", *probes, CONFIG).splitlines()
+        if private:
+            probes += [CONFIG, ".delivery/.gitignore", ".delivery/CHECKLIST.md",
+                       ".delivery/CONSTITUTION.md", ".delivery/requirements/R01/SPEC.md",
+                       ".delivery/reference/docs/probe.md"]
+            ignored = git(root, "check-ignore", "--no-index", *probes).splitlines()
         require(set(ignored) == set(probes), "请核对 .delivery 的 Git 忽略规则")
 
 
@@ -222,7 +266,7 @@ def private_context(root, c, alerts):
         data = read(local(state(root), "local.json"))
         require(isinstance(data, dict), "配置格式错误")
         require(
-            data.get("target") == data_key(root)
+            data.get("target") == project_key(root)
             and data.get("project") == c["project"]
             and data.get("scope") == c["scope"],
             "本机记录与绑定不符",
@@ -247,10 +291,15 @@ def private_context(root, c, alerts):
 
 
 def project_entry(text):
-    return CONFIG in text and re.search(r"""flow\.py["']?\s+status\b""", text) is not None
+    return CONFIG in text and re.search(r"""(?:flow\.py["']?|\bdelivery)\s+status\b""", text) is not None
 
 
 def bind(root, c):
+    if c.get("mode") == "personal":
+        import maintenance
+        require(personal(root) and c["checklist"] == ".delivery/CHECKLIST.md", "请先准备个人项目目录")
+        project_key(root)
+        maintenance.personal_model(sys.modules[__name__], root)
     require(not set(c).intersection({"calls", "related", "checks", "localState", "localEvidence", "thread", "threads"})
             and all(not {"thread", "threads", "localEvidence", "related"}.intersection(item)
                     for item in c.get("focus", []))
@@ -275,18 +324,27 @@ def bind(root, c):
     require(not (root / ".codex/delivery.json").exists(), "旧绑定尚未迁移，先备份并核对")
     config = local(root, CONFIG)
     require(not config.exists() or read(config) == c, "入口已有不同配置，请先核对")
-    ensure_ignored(root)
     path = local(root, "AGENTS.md")
     text = path.read_text()
-    if ENTRY not in text and LEGACY_ENTRY not in text and not project_entry(text):
+    append_entry = not personal(root) and ENTRY not in text and LEGACY_ENTRY not in text and not project_entry(text)
+    if append_entry:
         require("<!-- delivery:start -->" not in text, "已存在其他接入版本")
+    ensure_ignored(root)
+    skills = {}
+    if c["framework"] == "Delivery Foundry":
+        import maintenance
+        skills = maintenance.project_skills(sys.modules[__name__], root, "sync")
+    if personal(root) and "delivery check --brief" not in text and "delivery next" not in text:
+        text += "\n"+TURN
+        atomic(path, text)
+    if append_entry:
         atomic(path, text + "\n" + ENTRY + "\n")
     if not config.exists():
         save(config, c)
     base = state(root) / "sources.json"
     if not base.exists():
         if initial:
-            initial["scope"] = scope_key(root, checklist_text, c, anchors(root, c))
+            initial["scope"] = scope_key(root, checklist_text, c, anchors(root, c), initial["quotes"])
         save(
             base,
             {
@@ -306,6 +364,7 @@ def bind(root, c):
         "project": c["project"],
         "entry": CONFIG,
         "coverage": "首次接入不能证明此前无遗漏",
+        **({"skills": skills} if skills else {}),
     }
 
 
@@ -535,6 +594,15 @@ def native_entries(text, c):
         }
 
 
+def indexed_source(root, name):
+    """Only accept the exact two files of a validated personal index entry."""
+    match = re.fullmatch(r"\.delivery/requirements/(R[0-9]+)/(SPEC|CHECKLIST)\.md", name)
+    if not match or not root or not personal(root):
+        return None
+    import maintenance
+    return maintenance.requirements(root / ".delivery", active_only=True).get(match[1])
+
+
 def continuation(text, c, selection, root=None):
     """Codex chooses the applicable source, never supplies a replacement result."""
     require(
@@ -543,11 +611,20 @@ def continuation(text, c, selection, root=None):
     )
     resolved = {}
     quotations = {}
+    selected_task = None
     for key, value in selection.items():
         name = value["file"] if isinstance(value, dict) else c["checklist"]
         quote = value["quote"] if isinstance(value, dict) else value
+        task = indexed_source(root, name)
+        if root and personal(root) and name.startswith(".delivery/requirements/"):
+            require(task, "需求不在活动索引")
+        if task:
+            import maintenance
+            require(not maintenance.inactive(task), "关联需求已停止或收起")
+            if key == "action" or not selected_task:
+                selected_task = task["id"]
         require(
-            name == c["checklist"] or (root and name in source_files(c)), "非登记来源"
+            name == c["checklist"] or (root and name in source_files(c)) or task, "非登记来源"
         )
         body = text if name == c["checklist"] else local(root, name).read_text()
         require(
@@ -585,6 +662,8 @@ def continuation(text, c, selection, root=None):
             row = entry or {"id": "", "text": line, "title": quote}
             row["source"] = resolved[key]
     selection = quotations
+    if not row["id"] and selected_task:
+        row["id"] = selected_task
     if not row["id"]:
         row["id"] = "原文-" + digest(row["text"].encode())[:12]
     return {
@@ -601,10 +680,17 @@ def continuation(text, c, selection, root=None):
     }
 
 
-def scope_key(root, text, c, files):
+def scope_key(root, text, c, files, quotes=None):
     # Structured criteria are checked individually. Retain the set of identifiers
     # and all context outside those criteria, including the complete rules.
     scope = dict(files)
+    # Newly indexed documents are local sources, not global project rules.
+    for ref in (quotes or {}).values():
+        if isinstance(ref, dict) and (task := indexed_source(root, ref["file"])):
+            for doc in ("SPEC", "CHECKLIST"):
+                name = f".delivery/requirements/{task['id']}/{doc}.md"
+                if name not in scope:
+                    scope[name] = digest(local(root, name).read_bytes())
     for name in set(c["specs"]) - set(c.get("rules", [])) - set(c.get("catalogs", {})):
         if name in files:
             body = local(root, name).read_text()
@@ -854,6 +940,17 @@ def scan(root):
     require(local(root, CONFIG).is_file(), "未启用项目接续，按项目原入口工作")
     c = read(local(root, CONFIG))
     base = read(state(root) / "sources.json", {})
+    if personal(root):
+        import maintenance
+        hidden = maintenance.stored(root / ".delivery", "shelved.json")
+        if hidden:
+            def visible(name):
+                return not any(name.startswith(f".delivery/requirements/{k}/") for k in hidden)
+            for group in ("specs", "rules"):
+                c[group] = [n for n in c.get(group, []) if visible(n)]
+            for group in ("files", "lines", "clauses"):
+                base[group] = {n: v for n,v in base.get(group, {}).items() if visible(n)}
+            c["corrections"] = [x for x in c.get("corrections", []) if visible(x.get("source",""))]
     files = anchors(root, c)
     alerts = []
     if not base:
@@ -1115,7 +1212,7 @@ def scan(root):
             focus.append(task)
     if missing:
         alerts.append(f"{missing} 项缺少断言引用，需核实实际测试及断言语义")
-    if not catalog:
+    if not catalog and not personal(root):
         alerts.append("没有可核对的有效验收项")
     # A source-level alert alone cannot invalidate unrelated verified outcomes.
     for task in catalog.values():
@@ -1174,7 +1271,7 @@ def scan(root):
     if selection:
         try:
             require(
-                selection["scope"] == scope_key(root, text, c, files),
+                selection["scope"] == scope_key(root, text, c, files, selection["quotes"]),
                 "原文或适用范围变化",
             )
             route = continuation(text, c, selection["quotes"], root)
@@ -1291,6 +1388,23 @@ def scan(root):
             k: digest(v.encode()) for k, v in refs.items() if k != c["checklist"]
         },
     }
+    if personal(root):
+        import maintenance
+        tasks = maintenance.requirements(private_dir(root, ""), active_only=True)
+        snapshot["requirementsHash"] = digest(encode(tasks).encode())
+        basis = (selection or {}).get("quotes", {}).get("basis", {})
+        if isinstance(basis, dict):
+            for key, task in tasks.items():
+                if (basis.get("file", "").startswith(f".delivery/requirements/{key}/")
+                        and maintenance.inactive(task)):
+                    snapshot["main"] = None
+                    alerts.append("原接续需求已停止或收起，请按活动索引重新选择")
+
+        for name in c.get("upstream", []):
+            doc = local(root, name)
+            saved = local(root, ".delivery/reference/" + name)
+            if not doc.is_file() or not saved.is_file() or doc.read_bytes() != saved.read_bytes():
+                alerts.append("业务原件与迁移快照不同或缺失，继续开发前核对 " + name)
     snapshot["stamp"] = digest(encode(snapshot).encode())[:16]
     return snapshot
 
@@ -1445,15 +1559,28 @@ def board_data(roots):
                 "constitution": constitution(root, s),
             }
         )
+        if personal(root):
+            model = maintenance.personal_model(sys.modules[__name__], root)
+            model["current"] = maintenance.current_requirement(sys.modules[__name__], root, s, model)
+            views[-1]["personal"] = model
     require(len({v["project"] for v in views}) == len(views), "项目重复")
     return views
 
 
 def board_html(views, at):
     template = Path(__file__).with_name("board.html").read_text()
-    return template.replace(
-        "__DATA__", encode({"at": at, "projects": views}).replace("<", "\\u003c")
+    template = template.partition("<!-- delivery-manager -->")[0]
+    legacy, _, template = template.partition("<!-- delivery-personal-template -->")
+    projects = [{k: v for k, v in view.items() if k != "personal"} for view in views]
+    if len(views) == 1 and "personal" in views[0]:
+        legacy = legacy.replace("v0.7 本机快照", "个人模式 · 本机快照")
+    audit = legacy.replace(
+        "__DATA__", encode({"at": at, "projects": projects}).replace("<", "\\u003c")
     )
+    if len(views) == 1 and "personal" in views[0]:
+        model = dict(views[0]["personal"], project=views[0]["project"], audit=audit)
+        return template.lstrip().replace("__MODEL__", encode(model).replace("<", "\\u003c"))
+    return audit
 
 
 def project_board(roots, out):
@@ -1467,6 +1594,11 @@ def project_board(roots, out):
 
 def publish(roots, out):
     out = project_board(roots, out)
+    import maintenance
+    root = roots[0].resolve()
+    if personal(root) and maintenance.registration(sys.modules[__name__], root).exists():
+        maintenance.activation(sys.modules[__name__], root, "verify")
+        return str(out)
     views = board_data(roots)
     record = out.with_name("snapshot.json")
     with lock(record.parent):
@@ -1475,7 +1607,7 @@ def publish(roots, out):
             require(
                 any(
                     marker in out.read_text()
-                    for marker in ("delivery-board-v06", "delivery-board-v07")
+                    for marker in ("delivery-board-v06", "delivery-board-v07", "delivery-board-v09")
                 ),
                 "不覆盖其他文件",
             )
@@ -1507,6 +1639,11 @@ def publish(roots, out):
 
 def verify(roots, out):
     out = project_board(roots, out)
+    import maintenance
+    root = roots[0].resolve()
+    if personal(root) and maintenance.registration(sys.modules[__name__], root).exists():
+        maintenance.activation(sys.modules[__name__], root, "verify")
+        return "matched"
     prior = read(out.with_name("snapshot.json"))
     views = board_data(roots)
     for v in views:
@@ -1948,7 +2085,7 @@ def handoff(root, d):
     )
     note = public(d["note"])
     command = shlex.join(
-        ["python3", str(Path(__file__).resolve()), "receive", "--out", str(out)]
+        ["python3", str(HOME / "flow.py"), "receive", "--out", str(out)]
     )
     atomic(
         out / "ENTRY.md",
@@ -1989,6 +2126,10 @@ def dashboard(root, refresh=False, launch=True):
     root = authority(root)
     page = root / BOARD
     check_layout(root)
+    if personal(root):
+        import maintenance
+        require(maintenance.registration(sys.modules[__name__], root).exists(),
+                "请先在个人项目根运行 delivery manage enable")
     if refresh or not page.exists():
         publish([root], page)
     try:
@@ -1996,25 +2137,42 @@ def dashboard(root, refresh=False, launch=True):
     except (ValueError, KeyError, OSError) as exc:
         raise ValueError("快照过期或损坏，核对后用 delivery dashboard --refresh") from exc
     if launch:
-        if shutil.which("wslpath") and shutil.which("explorer.exe"):
-            win = subprocess.check_output(["wslpath", "-w", str(page)], text=True).strip()
-            subprocess.Popen(["explorer.exe", win])
-        elif shutil.which("xdg-open"):
-            subprocess.Popen(["xdg-open", str(page)])
-        else:
-            print("请在浏览器中打开下方文件", file=sys.stderr)
+        open_page(page)
     return str(page)
 
 
+def open_page(page):
+    if shutil.which("wslpath") and shutil.which("explorer.exe"):
+        win = subprocess.check_output(["wslpath", "-w", str(page)], text=True).strip()
+        subprocess.Popen(["explorer.exe", win])
+    elif shutil.which("xdg-open"):
+        subprocess.Popen(["xdg-open", str(page)])
+    else:
+        print("请在浏览器中打开下方文件", file=sys.stderr)
+
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    if sys.argv[1:2] in (["install"], ["rollback"]):
+        from install import manage
+        return manage("delivery", sys.argv[1:])
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--framework", choices=["agent", "delivery"], help=argparse.SUPPRESS)
     parser.add_argument(
         "command",
         choices=[
             "health",
             "migrate",
-            "install",
             "dashboard",
+            "manage",
+            "skills",
+            "new",
+            "update",
+            "capture","lint","template",
+            "trial","finish",
+            "next",
+            "check",
+            "/check",
             "bind",
             "detach",
             "status",
@@ -2036,37 +2194,180 @@ def main():
     parser.add_argument("--id")
     parser.add_argument("--refresh", action="store_true")
     parser.add_argument("--no-open", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--resume", action="store_true")
+    parser.add_argument("--if-key")
+    mode.add_argument("--brief", action="store_true")
+    mode.add_argument("--step", metavar="N.M", help="只读核对一个开发子项及其历史依据")
+    parser.add_argument("--apply", action="store_true")
     a = parser.parse_args()
+    require(not a.apply or a.command in ("new","update","capture"), "仅 new、update 和 capture 支持 --apply")
+    require(a.step is None or a.command == "update" and not a.apply, "仅只读 update 支持 --step")
+    require(not a.brief or a.command in ("check","next","update") and not a.apply, "仅 check、next 和只读 update 支持 --brief")
+    require(a.if_key is None or a.resume and re.fullmatch("[0-9a-f]{16}",a.if_key), "仅 --resume 支持有效的 --if-key")
+    require(not a.resume or a.command == "next", "仅 next 支持 --resume")
     root = a.root.resolve()
     cmd = a.command
+    # Check the actual target even when invoked directly without the launcher.
+    folder = Path(__file__).resolve().parent
+    owner = "delivery" if (folder / "install.py").is_file() else folder.parent.name
+    require(owner in {"delivery", "agent"} and a.framework in (None, owner), "工具框架不匹配")
+    expected = owner.capitalize() + " Foundry"
+    targets = [Path(v).resolve() for v in a.args] if cmd in ("publish", "verify") else [root]
+    for target in targets:
+        config = authority(target) / CONFIG
+        if config.exists():
+            require(read(config)["framework"] == expected, "项目框架不匹配，请核对绑定并使用对应框架")
+    if cmd == "bind":
+        data = json.loads(a.args[0]) if a.args else json.load(sys.stdin)
+        require(data["framework"] == expected, "绑定框架不匹配")
+        a.args = [json.dumps(data)]
+    if cmd in {"next", "check", "/check"}:
+        import maintenance
+        require(personal(authority(root)), "仅个人项目支持每轮摘要")
+        project = authority(root)
+        check_layout(project)
+        with lock(state(project)):
+            if cmd != "next":
+                require(not a.args and a.id is None, "用法 delivery check [--brief]")
+                return maintenance.turn_check(sys.modules[__name__], project, a.brief)
+            if a.resume or a.brief:
+                require(owner == "delivery" and not a.args and re.fullmatch("R[0-9]+", a.id or ""),
+                        "用法 delivery next --id Rxx --resume 或 --brief")
+                require(not a.resume or project == root, "仅在项目主仓接手")
+                return maintenance.resume_view(sys.modules[__name__], project, a.id, a.resume, a.if_key)
+            return maintenance.next_turn(sys.modules[__name__], project, a.id)
+    if cmd == "skills":
+        import maintenance
+        require(owner == "delivery" and authority(root) == root and (root / CONFIG).is_file(),
+                "请在已绑定的 Delivery Foundry 主仓运行")
+        require(a.args in ([], ["status"], ["sync"], ["diff"]), "用法 delivery skills [status|diff|sync]")
+        check_layout(root)
+        with lock(state(root)):
+            return maintenance.project_skills(sys.modules[__name__], root, a.args[0] if a.args else "status")
+    if cmd == "new":
+        import maintenance
+        require(owner == "delivery" and authority(root) == root and personal(root),
+                "仅在 Delivery Foundry 个人项目主仓新建")
+        require(not a.args and a.id is None, "用法 delivery new [--apply]")
+        check_layout(root)
+        with lock(state(root)):
+            data = json.load(sys.stdin) if a.apply else None
+            require(not a.apply or isinstance(data, dict), "请输入新建需求 JSON 对象")
+            return maintenance.new_requirement(sys.modules[__name__], root, data)
+    if cmd == "finish":
+        import maintenance
+        require(owner=="delivery" and authority(root)==root and personal(root),"仅在个人项目主仓检查")
+        require(len(a.args)==1 and re.fullmatch("R[0-9]+",a.args[0]),"用法 delivery finish Rxx")
+        check_layout(root)
+        with lock(state(root)):
+            docs=root/".delivery"
+            require(not (docs/"state/manage.pending.json").exists(),"保存中断，请先核对")
+            task=maintenance.requirements(docs,active_only=True,selected=a.args[0]).get(a.args[0])
+            require(task,"需求已退出或不存在")
+            module=sys.modules[__name__]
+            result=maintenance.clean_personal(module,maintenance.trial_finish(module,docs,task))
+        if not result["ready"]:
+            print(encode(result))
+            raise ValueError(result["conclusion"])
+        return result
+    if cmd == "trial":
+        import maintenance
+        require(owner=="delivery" and authority(root)==root and personal(root),"仅在个人项目主仓执行实机验收")
+        check_layout(root)
+        return maintenance.run_trial(sys.modules[__name__],root,a.args)
+    if cmd == "template":
+        import maintenance
+        return maintenance.template(sys.modules[__name__],a.args)
+    if cmd == "lint":
+        import maintenance
+        require(owner=="delivery" and authority(root)==root and personal(root),"仅在个人项目主仓核对")
+        require(not a.args or len(a.args)==1 and re.fullmatch("R[0-9]+",a.args[0]),"用法 delivery lint [Rxx]")
+        check_layout(root)
+        with lock(state(root)):
+            report=maintenance.lint(sys.modules[__name__],root,*a.args)
+        if report["counts"]["error"]:
+            print(encode(report))
+            raise ValueError("交付资料有错误")
+        return report
+    if cmd == "capture":
+        import maintenance
+        require(owner=="delivery" and authority(root)==root and personal(root),"仅在个人项目主仓留存验收图")
+        require(len(a.args)==1 and re.fullmatch("R[0-9]+",a.args[0]),"用法 delivery capture Rxx [--apply]")
+        check_layout(root)
+        request = json.loads(sys.stdin.buffer.read(18000000)) if a.apply else None
+        require(not a.apply or isinstance(request,dict),"请提交业务页面截图")
+        with lock(state(root)):
+            return maintenance.capture(sys.modules[__name__],root,a.args[0],request)
+    if cmd == "update":
+        import maintenance
+        require(owner == "delivery" and authority(root) == root and personal(root), "仅在个人项目主仓更新")
+        require(len(a.args) == 1 and re.fullmatch("R[0-9]+", a.args[0]), "用法 delivery update Rxx [--apply]")
+        check_layout(root)
+        rid = a.args[0]
+        module = sys.modules[__name__]
+        with lock(state(root)):
+            if a.apply:
+                data = json.load(sys.stdin)
+                require(isinstance(data, dict) and "op" not in data and "id" not in data,
+                        "仅提交当前需求的子项变更")
+                result=maintenance.edit_requirement(module, root, dict(data, op="update", id=rid))
+                docs=root/".delivery"
+                # Diagnostics run after the transaction. Never report a durable edit as a failed write.
+                try:
+                    task=maintenance.requirements(docs,active_only=True,selected=rid)[rid]
+                    if not result.get("unchanged") and ("next" in data or data.get("progress") or data.get("groups") or maintenance.REPORT.keys() & data.keys()):
+                        result["readback"] = maintenance.progress_receipt(task, data)
+                    if task["trials"]:
+                        finish=maintenance.trial_finish(module,docs,task)
+                        if not {"trials","research","cards"} & data.keys():
+                            finish = dict(ready=finish["ready"],conclusion=finish["conclusion"],
+                                          gapCount=len(finish["gaps"]),detail="delivery finish "+rid)
+                        result["finish"]=maintenance.clean_personal(module,finish)
+                    result["lint"]=maintenance.clean_personal(module,maintenance.lint_task(module,docs,task))
+                except (ValueError,OSError,TypeError,KeyError,IndexError) as exc:
+                    reason=type(exc).__name__
+                    result.update(lintComplete=False,lint=[dict(code="incomplete",level="error",
+                        message=("无变化" if result.get("unchanged") else "已保存")+"，资料核对未完成（"+reason+"），请运行 delivery lint "+rid+"，不要重复提交")])
+                return result
+            revision = maintenance.managed_revision(module, root)
+            if a.step is not None:
+                tasks = maintenance.requirements(root/".delivery", active_only=True, selected=rid)
+                require(rid in tasks, "需求不在活动范围")
+                trace = maintenance.step_trace(module, root/".delivery", tasks[rid], a.step)
+                require(revision == maintenance.managed_revision(module, root), "读取期间项目已变化")
+                return dict(trace, revision=revision)
+            selected = maintenance.next_turn(module, root, rid)["active"]
+            require(rid in selected, "需求不在活动范围")
+            require(revision == maintenance.managed_revision(module, root), "读取期间项目已变化")
+            if a.brief:
+                brief=dict({k:selected[rid][k] for k in ("title","state","next","done","total","development","completion","feedback","feedbackGuide","reviewHold","signoff","environments","trialEvidence","research","boundaries","pendingNote") if k in selected[rid]},id=rid,revision=revision)
+                pending = maintenance.open_steps(selected[rid])
+                if pending:
+                    brief["openSteps"] = pending
+                if "completion" in brief and selected[rid].get("owner",{}).get("implementation"):
+                    brief["owner"]={"implementation":selected[rid]["owner"]["implementation"]}
+                return brief
+            return dict(selected[rid], id=rid, revision=revision)
+    if cmd == "manage":
+        import maintenance
+
+        require(owner == "delivery" and authority(root) == root and personal(root),
+                "请从 Delivery Foundry 个人项目主仓运行")
+        check_layout(root)
+        return maintenance.manage(sys.modules[__name__], root, a.args, a.no_open)
     if cmd == "dashboard":
         return dashboard(root, a.refresh, not a.no_open)
-    if cmd == "install":
-        require(
-            not any(
-                (HOME / n).exists()
-                and (HOME / n).read_bytes() != Path(__file__).with_name(n).read_bytes()
-                for n in ("flow.py", "maintenance.py", "GUIDE.md", "board.html")
-            ),
-            "安装位置已有不同版本，请选择隔离的 XDG_DATA_HOME",
-        )
-        launcher = Path(os.getenv("XDG_BIN_HOME") or Path.home() / ".local/bin") / "delivery"
-        script = '#!/bin/sh\nexec python3 -B "${XDG_DATA_HOME:-$HOME/.local/share}/codex-delivery/flow.py" "$@"\n'
-        require(not launcher.is_symlink() and (not launcher.exists() or launcher.read_text() == script),
-                "已有其他 delivery 命令，未覆盖")
-        HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
-        for name in ("flow.py", "GUIDE.md", "board.html", "maintenance.py"):
-            atomic(HOME / name, Path(__file__).with_name(name).read_text())
-        atomic(launcher, script)
-        launcher.chmod(0o755)
-        return str(HOME)
     if cmd in {"publish", "verify"}:
         require(a.out and a.args, "需要项目路径及 --out")
         roots = [Path(p).resolve() for p in a.args]
         if cmd == "publish":
             return publish(roots, a.out)
         return verify(roots, a.out)
+    if cmd == "record":
+        require(not personal(root), "个人模式按需求更新子清单，主索引不追加记录")
     if cmd in {"health", "migrate"}:
+        require(not personal(root), "个人模式请直接维护需求目录，不使用旧文档迁移")
         import maintenance
 
         return maintenance.run(
@@ -2077,7 +2378,30 @@ def main():
         )
     if cmd in {"status", "audit"}:
         view = project_view(scan(root))
-        if view.get("localState"):
+        if personal(authority(root)):
+            import maintenance
+            tasks = maintenance.requirements(authority(root) / ".delivery", active_only=True)
+            if maintenance.stored(authority(root) / ".delivery", "shelved.json") and cmd == "status":
+                # Never project old focus hints, evidence, or session names after scope removal.
+                view = {k: view[k] for k in ("project","framework","repo","stamp","version","main",
+                                             "localState","checklist","claims","alerts")}
+                view["items"] = []
+                view["focus"] = []
+                view["alerts"] = [msg for msg in view["alerts"] if msg.startswith(
+                    ("清单原文", "业务原件", "缺独立", "绑定变化", "原接续需求", "缺少现行来源")
+                )] + ["活动范围已调整，按现行索引核对停点"]
+            view["requirementsGuide"] = (
+                "活动范围以 requirements 为准。specs 仅列绑定来源。"
+                "用 delivery next --id Rxx 读取现行原件，development 仅统计已拆子项。"
+            )
+            view["requirements"] = project_view({
+                key: {k: task[k] for k in ("title", "state", "next", "done")} |
+                {"total": len(task["checks"]), "storage": task.get("bin", ""), "development": task["development"]}
+                for key, task in tasks.items()
+            })
+        if personal(authority(root)) and view.get("localState"):
+            view["localGuide"] = "个人模式。按 evidence/index.json 的编号从 .delivery/evidence 解析原件。"
+        elif view.get("localState"):
             view["localGuide"] = (
                 "本机定位仅供核实，work/ 从仓库父目录解析。"
                 "按编号查 .delivery/evidence/index.json。历史资料按需读取。"
@@ -2136,6 +2460,11 @@ def main():
         return receive(root, json.loads(a.args[0]) if a.args else json.load(sys.stdin))
     if cmd == "bind":
         require(not (root / ".codex/delivery.json").exists(), "旧绑定尚未迁移，先备份并核对")
+        if data.get("mode") == "personal":
+            require(personal(root), "请先在个人目录准备 project.json 和需求原件")
+        if owner == "delivery":
+            import maintenance
+            maintenance.project_skills(sys.modules[__name__], root)
         ensure_ignored(root)
     else:
         check_layout(authority(root))
@@ -2144,7 +2473,11 @@ def main():
             require((root / CONFIG).is_file(), "未接入")
             entry = local(root, "AGENTS.md")
             text = entry.read_text()
-            generated = next((v for v in (ENTRY, LEGACY_ENTRY) if v in text), None)
+            if personal(root):
+                import maintenance
+                require(not maintenance.registration(sys.modules[__name__], root).exists(),
+                        "请先运行 delivery manage disable")
+            generated = next((v for v in (ENTRY, LEGACY_ENTRY, TURN.rstrip(), *(v.rstrip() for v in LEGACY_TURNS)) if v in text), None)
             if generated:
                 atomic(entry, text.replace("\n" + generated + "\n", ""))
             else:
@@ -2185,7 +2518,7 @@ def main():
                                 "已撤项不能继续",
                             )
                             old["continuation"] = {
-                                "scope": scope_key(root, body, c, current),
+                                "scope": scope_key(root, body, c, current, quotes),
                                 "quotes": quotes,
                             }
                     old["body"] = digest(
@@ -2211,6 +2544,11 @@ def main():
                         }
 
                     continue
+                if name not in current and indexed_source(root, name):
+                    require(name not in source_files(c), "来源缺失")
+                    old.setdefault("decisions", {})[name] = d["decision"]
+                    old.setdefault("indexed", {})[name] = digest(local(root, name).read_bytes())
+                    continue
                 require(
                     name in current
                     or name in old["files"]
@@ -2234,6 +2572,7 @@ def main():
 
 if __name__ == "__main__":
     try:
-        print(json.dumps(main(), ensure_ascii=False, indent=2))
+        output = main()
+        print(output if output == "unchanged" else json.dumps(output, ensure_ascii=False, indent=2))
     except (ValueError, KeyError, OSError, TypeError, IndexError) as e:
         sys.exit("待核 · " + str(e))

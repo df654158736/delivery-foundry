@@ -12,8 +12,6 @@ from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parents[1]
 TOOL = HERE / "delivery"
-if not TOOL.exists():
-    TOOL = HERE / "scripts/delivery"
 sys.path.insert(0, str(TOOL))
 import flow
 
@@ -30,7 +28,7 @@ class Delivery(unittest.TestCase):
             "project": "Test",
             "goal": "Goal",
             "scope": "local",
-            "framework": "test",
+            "framework": "Delivery Foundry",
             "limits": ["limit"],
             "specs": ["SPEC.md"],
             "checklist": "LIST.md",

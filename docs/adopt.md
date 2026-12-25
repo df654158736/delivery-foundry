@@ -14,7 +14,13 @@ For absent roles, create only the missing file with the agreed owner. Read histo
 
 ## 绑定前检查
 
+先决定资料归属。共享文档沿用仓内契约。选择[个人模式](personal.md#资料如何放置)时先按该说明准备本机目录、索引和项目标识。已被 Git 跟踪的文件不会因忽略规则自动退出，遇到冲突先停止核对。
+
 1. 从项目现行规则确认目标、范围、授权和唯一活动清单。只读执行 `python3 scaffold.py plan 项目路径`。现有绑定先确认版本及归属，禁止重建覆盖。
 2. 在业务仓备份受影响文件。仅在获准时补充缺失入口，并按[工具指南](../delivery/GUIDE.md)建立 `.delivery/project.json`。新接入的普通项目使用 `Delivery Foundry`，已有框架的标识由项目负责人决定是否切换。
 3. 在业务仓根目录执行 `delivery bind < .delivery/project.json`。检查 `delivery status` 的目标、主线、告警和实际证据。没有主线时先核清单和最新决定，不自行标通过。
-4. 获准后执行 `delivery dashboard --refresh --no-open`，再用 `delivery verify . --out .delivery/dashboard/index.html` 复核。确认 `git ls-files -co --exclude-standard -- .delivery` 只列出共享配置。
+4. 个人模式先在主仓启用 `delivery manage enable`。获准后执行 `delivery dashboard --refresh --no-open`，再用 `delivery verify . --out .delivery/dashboard/index.html` 复核。确认 `git ls-files -co --exclude-standard -- .delivery` 在共享模式只列出 project.json，个人模式应无输出。
+
+## 已绑定项目增加 Skill
+
+升级安装后，按[项目级 Skill](../README.md#项目级-skill)核对差异并显式同步。保留项目自定义说明。项目 Skill 同步不会更新 AGENTS.md。按实际模式核对旧入口，个人项目参照 [会话检查](personal.md#会话检查)，保留用户边界和原有轻量检查，避免同一轮重复读取。项目仅启用共享模式时使用原生清单和 status。

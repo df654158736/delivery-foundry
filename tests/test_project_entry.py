@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -33,11 +34,22 @@ class ProjectEntry(unittest.TestCase):
                 run("git", "init", "-q", cwd=project)
                 config = (project / ".delivery/project.json").read_text()
                 self.assertEqual(json.loads(config)["framework"], "Delivery Foundry")
+                rules = (project / "AGENTS.md").read_text()
+                self.assertIn("delivery status", rules)
+                self.assertNotIn("delivery check --brief", rules)
                 run("delivery", "bind", cwd=project, data=config)
+                self.assertEqual((project / "AGENTS.md").read_text(), rules)
+                self.assertEqual(run("delivery", "guide", cwd=project).rstrip(),
+                                 (ROOT / "delivery/GUIDE.md").read_text().rstrip())
                 status = json.loads(run("delivery", "status", cwd=project))
                 self.assertEqual((status["project"], status["main"]), (name, "AC-001"))
                 self.assertFalse(status["localState"])
                 self.assertFalse(any(x.get("ready") for x in status["focus"]))
+                request = json.dumps({"stamp": status["stamp"], "note": "核实未完成项"})
+                entry = Path(json.loads(run("delivery", "handoff", cwd=project, data=request))["entry"])
+                receive = shlex.split(entry.read_text().split("```bash\n")[1].splitlines()[0])
+                self.assertEqual(Path(receive[1]), home / "data/codex-delivery/flow.py")
+                self.assertTrue(json.loads(run(*receive, cwd=project))["same"])
                 page = Path(json.loads(run("delivery", "dashboard", "--no-open", cwd=project)))
                 self.assertEqual(page, project / ".delivery/dashboard/index.html")
                 pages.append(page)
