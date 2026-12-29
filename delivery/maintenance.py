@@ -334,7 +334,7 @@ def migration(f, root, c, docs):
             after += "\n唯一活动清单 [CHECKLIST](docs/CHECKLIST.md)\n"
         if after != text:
             changes[path] = after
-    changes[root / f.CONFIG] = (
+    changes[f.config_path(root)] = (
         json.dumps(dict(c, checklist=TARGET), ensure_ascii=False, indent=2) + "\n"
     )
     return changes
@@ -489,7 +489,7 @@ def run(f, root, cmd, d):
         and d.get("repo") == root.name,
         "目标仓、当前目录或权威工作树不符，请回正确入口",
     )
-    c = f.read(f.local(root, f.CONFIG))
+    c = f.read(f.config_path(root))
     f.require(
         c["project"] == d["project"]
         and c["checklist"] == d["checklist"]
@@ -758,11 +758,13 @@ def stage_index(docs, changes, key, task, op):
     changes[docs / "state/shelved.json"] = json.dumps(shelf, ensure_ascii=False) + "\n"
 
 
-def record_change(f, docs, changes, key, task, request):
+def record_change(f, docs, changes, key, task, request, checkout=None):
     path = docs / "state/changes.json"
     data = stored(docs, path.name)
     version = data.get("version", 0) + 1
     event = {"version": version, "id": key, "op": request["op"]}
+    if checkout is not None:
+        event["tree"] = f.data_key(checkout)
     if request["op"] == "edit" and "spec" in request:
         event["op"] = "edit-spec"
     if type(request.get("index")) is int:
@@ -786,7 +788,149 @@ def open_feedback(checks, notes):
     return result
 
 
+TRADE_FIELDS = ("scope", "evidence", "cost", "risk", "remaining")
+TRADE_STATES = ("进行中", "阻塞", "待复验", "待验收", "暂停")
+TRADE_CHOICES = ("同意阶段性交付", "继续验证")
+
+
+def trade_basis(spec, head, scope, runs):
+    # The next action is mutable. The decision only covers the reviewed facts.
+    facts = [line for line in head.splitlines() if line.strip()
+             and not line.startswith(("交付取舍：", "下一步：", "实测补证：", "实测环境分组：", "被测版本：", "摘要待核："))]
+    latest = {r["environment"]: [r["run"], r["status"]] for r in runs}
+    data = json.dumps([spec, facts, scope, latest], ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(data.encode()).hexdigest()
+
+
+def trade_record(head, record):
+    head = re.sub(r"^交付取舍：.*\n", "", head, flags=re.M)
+    return head.rstrip()+"\n交付取舍："+json.dumps(record, ensure_ascii=False)+"\n\n"
+
+
+def decision_context(task, items):
+    """Keep the owner's decision independent of ordinary implementation progress."""
+    def digest(data):
+        return hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+    standards = [text.partition(GOAL)[0] for _, text in task["checks"]]
+    targets = [standards[i-1] if i <= len(standards) else None for i in items] if items else standards
+    answers = [row for row in decision_answers(task["decisions"]) if row[2]]
+    return {
+        "范围": digest([targets, task["boundaries"], answers]),
+        "风险": digest(task["owner"].get("risk")),
+        "整改": digest(task.get("feedback", [])),
+        "实测失败": digest(sorted(row for row in formal_trials(task) if row[1]=="失败")),
+        "已通过": sorted(digest(row[0]) for row in formal_trials(task) if row[1]=="通过"),
+    }
+
+
+def project_trade(trade, task):
+    current = decision_context(task, trade.get("items", []))
+    changed = [k for k in current if k!="已通过" and current[k] != trade["context"].get(k)]
+    if set(trade["context"].get("已通过",[])) - set(current["已通过"]):
+        changed.append("已通过的实测")
+    if changed:
+        trade["review"] = "、".join(changed)+"有变化，先核对对原决定的影响，不能直接沿用或推定放行。"
+    return trade
+
+
+def consider_tradeoff(task, plan, trials, research, risk=None):
+    """Only signal changed risks, newly blocked phases and regressions."""
+    if task.get("signoff"):
+        return False
+    if risk and risk.strip()!=task["owner"].get("risk"):
+        return True
+    blocked = {p[0] for p in task["phases"] if p[1]=="阻塞"}
+    conditions = task.get("conditions")
+    passed = {r[0] for r in formal_trials(task) if trial_passed(r,conditions)}
+    return (any(p[1]=="阻塞" and p[0] not in blocked for p in plan)
+            or any(r[0] not in research and r[0] in passed and not trial_passed(r,conditions) for r in trials))
+
+
+AGENT_REMAINING = ("按未证条件和原失败区分本地可补、现场依赖和待决定。"
+                   "先做授权内高价值工作，复用断言、金标和取证能力，避免重复验证。")
+
+
+def agent_notice(task):
+    trade = task.get("tradeoff") or {}
+    if trade.get("review") or (trade and not trade.get("scope")):
+        return "原取舍依据有变，先核对影响，只提新增取舍。"
+    if trade.get("status") in TRADE_CHOICES:
+        return "按负责人已选范围继续，保留未验项，不重复询问。"
+    if trade.get("status") == "待负责人决定":
+        return "已有待决定建议，继续不受影响的工作，不重复提案、不推定同意。"
+    return ("授权内能做的先继续。若需新授权、投入或暂缓，当轮请负责人决定，"
+            "说明建议、继续与暂缓的代价、剩余风险及评审、验收、发布影响。已答复不重问。")
+
+
+TRADE_ACTION = ("需新取舍时当轮用大白话举例，说清用户会看到什么、建议怎么选、代价和剩余风险，"
+                "请负责人决定。已答复不重问，能做的先做")
+TRIAL_ENTRY = ("先看 trialEvidence，同范围有效证据不重取，仅补引用用 trialRefs。"
+               "新实测用 delivery trial，纯非页面可用 file，结束核对 delivery finish")
+PENDING_PROOFS = ("已留图，待核对本轮结果","已留文件，待核对本轮结果")
+
+
+def closeout(task, finish, *, agent=False):
+    """Expose the current gate at handoff. Cost and authorization belong to the conversation."""
+    if task["state"] not in TRADE_STATES or task.get("signoff"):
+        return
+    gaps=finish["gaps"]
+    steps=[f"{i}.{j}" for i,group in enumerate(task["steps"],1)
+           for j,(done,_,_) in enumerate(group,1) if not done]
+    if not gaps and not steps and not (agent and any(p[1]=="阻塞" for p in task.get("phases",[]))):
+        return
+    def refs(numbers):
+        return "、".join(numbers[:8])+("等" if len(numbers)>8 else "")
+    facts=[]
+    if steps:
+        facts.append(f"开发子项未完成 {len(steps)} 项（{refs(steps)}）")
+    if gaps:
+        numbers=refs([str(g["number"]) for g in gaps])
+        available=[str(i) for i in finish.get("reviewableItems",[]) if not task["checks"][i-1][0]]
+        if available:
+            facts.append("可先逐项验收 "+refs(available)+"，其余缺口仍阻塞整体签收")
+        facts.append(f"正式实测未齐 {len(gaps)} 组（{numbers}），"+("不能整体签收" if finish.get("reviewableItems") else "不能正式业务验收"))
+        if finish.get("reuse"):
+            facts.append("先按 reuse 核对已有凭据，能证明的用 trialScope.coverage 关联。只补缺口，需额外授权、成本或调整范围时说明影响并请负责人决定")
+    stages=sum(p[1]!="已完成" for p in task.get("phases",[]))
+    pending=len(task.get("review",{}).get("openDecisions",[]))
+    if stages:
+        facts.append(f"开发阶段未完成 {stages} 个")
+    if pending:
+        facts.append(f"待决 {pending} 项")
+    facts.append(f"当前{task['state']}，评审按项目条件推进，提交、部署另核授权")
+    trade=task.get("tradeoff",{})
+    if trade.get("review") or (trade and not trade.get("scope")):
+        action="原取舍依据有变，先核对影响，只提新增取舍"
+    elif trade.get("status") in TRADE_CHOICES:
+        action="按负责人已选范围执行，保留未验项，不重复询问"
+    elif trade.get("status")=="待负责人决定":
+        action="已有待决定建议，不重复提案，不推定同意"
+    else:
+        action=TRADE_ACTION
+    if finish.get("trialConditions"):
+        facts.append("有效暂缓范围不重问")
+    if not agent or trade:
+        facts.append("核对开发子项和回归失败，核对目标覆盖范围，说明能解除什么、剩余阻塞与风险、能推进到哪一步")
+    if agent:
+        return agent_notice(task) + AGENT_REMAINING + "。".join(facts) + "。保留未验项及补验条件，不代签收。"
+    # A gap may have intact evidence of a failure or a partial result.
+    covered={p["number"] for p in finish.get("proofs",[])}
+    recorded=[str(g["number"]) for g in gaps if g["number"] in covered]
+    pending_runs=[str(g["number"]) for g in gaps
+                  if any(reason in PENDING_PROOFS for reason in g.get("reasons",[]))]
+    actions=[action]
+    if pending_runs:
+        actions.append(f"实测 {refs(pending_runs)} 已取证，先核对本轮结果并登记")
+    if recorded:
+        actions.append(f"实测 {refs(recorded)} 已有证据，保留原结论，仅补缺口或复验受影响项")
+    return "。".join([*actions,*facts])+"。"
+
+
 def project_feedback(task,summary):
+    if task.get("tradeoff"):
+        trade = task["tradeoff"]
+        summary["tradeoff"] = ({k:v for k,v in trade.items() if k not in ("context","basis")}
+                               if isinstance(trade,dict) else trade)
     if task.get("signoff"):
         summary["signoff"]=task["signoff"]
     if task.get("feedback"):
@@ -810,11 +954,54 @@ def unbound_trials(task, runs):
     if not runs or not task["trials"]:
         return []
     latest = {r["environment"]: r for r in runs}
+    skip = past_trials(task)
     standards = [title.partition(GOAL)[0] for _, title in task["checks"]]
     return [i for i, row in enumerate(task["trials"], 1)
-            if row[0] not in task["research"] and (r := latest.get(row[0]))
-            and r.get("images") and "bound" not in r and r["trial"] == row
+            if row[0] not in skip and (r := latest.get(row[0]))
+            and (r.get("images") or r.get("file")) and "bound" not in r and r["trial"] == row
             and standards.count(r["standard"]) == 1]
+
+
+def evidence_candidates(f, root, ids):
+    """Optional checkout-local run index. Never read external file contents or infer results."""
+    if not ids or not agent_sources(f, root):
+        return {}
+    config = f.HOME / "agent-evidence" / (f.data_key(root) + ".json")
+    if not config.is_file():
+        return {}
+    pending = {}
+    try:
+        source = f.read(config)
+        folder = Path(source["directory"])
+        since = float(source["since"])
+        if not folder.is_absolute() or folder.resolve() != folder or not 0 <= since < float("inf"):
+            raise ValueError
+        refs = {}
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                rid = entry.name.partition("-")[0]
+                if (rid not in ids or not re.fullmatch(r"R[0-9]+-[\w.-]+", entry.name)
+                        or not entry.is_dir(follow_symlinks=False)):
+                    continue
+                with os.scandir(entry.path) as files:
+                    latest = max((item.stat(follow_symlinks=False).st_mtime_ns for item in files
+                                  if item.is_file(follow_symlinks=False)), default=0)
+                if not latest or latest < since * 1e9:
+                    continue
+                if rid not in refs:
+                    path = root / ".delivery/requirements" / rid / "CHECKLIST.md"
+                    refs[rid] = (path.stat().st_mtime_ns, set(re.findall(r"[\w.-]+", personal_text(path))))
+                updated, names = refs[rid]
+                if latest > updated or entry.name not in names:
+                    pending.setdefault(rid, []).append(entry.name)
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+        return {rid: ["本机证据目录未核实，请检查来源"] for rid in ids}
+    return {rid: sorted(names) for rid, names in pending.items()}
+
+
+AGENT_REVIEW = ("先核真实损失和合法反例，优先补信息，保留模型查证、纠错和自主表达。"
+                "无明确收益不加限制，不降验收标准。复用关联需求同版证据，区分提案、实发和回执。"
+                "核对最新授权、单批边界和暂缓项，历史记录不续权。")
 
 
 def _turn_rows(f, root, ident=None, signals=None):
@@ -823,6 +1010,7 @@ def _turn_rows(f, root, ident=None, signals=None):
     tasks = requirements(docs, active_only=True, selected=ident, light=signals is not None)
     active = {}
     runs = stored(docs,"trial-runs.json")
+    candidates = evidence_candidates(f, root, tasks)
     screens = stored(docs,"screens.json") if ident else {}
     for rid, task in tasks.items():
         if ident and rid != ident:
@@ -840,12 +1028,26 @@ def _turn_rows(f, root, ident=None, signals=None):
         if task.get("feedback"):
             summary["checkHash"]=f.digest(f.encode([summary["checkHash"],task["feedback"]]).encode())[:16]
         project_feedback(task,summary)
+        if task.get("tradeoff"):
+            summary["checkHash"]=f.digest(f.encode([summary["checkHash"],task["tradeoff"]]).encode())[:16]
+            if not ident:
+                summary["tradeoff"] = task["tradeoff"]["status"] + (" · 待核对影响" if task["tradeoff"].get("review") else "")
+        if task.get("_results"):
+            summary["checkHash"]=f.digest(f.encode([summary["checkHash"],task["_results"]]).encode())[:16]
+        if task.get("trialCoverage"):
+            summary["checkHash"]=f.digest(f.encode([summary["checkHash"],task["trialCoverage"]]).encode())[:16]
+        if task.get("trialHistory"):
+            summary["checkHash"]=f.digest(f.encode([summary["checkHash"],task["trialHistory"]]).encode())[:16]
+        if task.get("summaryReview"):
+            summary["summaryReview"] = task["summaryReview"]
         if task["orphanCards"]:
             summary["orphanCards"]=task["orphanCards"]
         if task["cards"]:
             summary["checkHash"]=f.digest(f.encode([summary["checkHash"],task["cards"]]).encode())[:16]
             if ident:
                 summary["cards"]=task["cards"]
+        if task.get("conditions"):
+            summary["checkHash"]=f.digest(f.encode([summary["checkHash"],task["conditions"]]).encode())[:16]
         if task["trials"]:
             summary["checkHash"] = f.digest(f.encode([summary["checkHash"],task["trials"],[(x["run"],x["status"]) for x in runs.get(rid,[])]]).encode())[:16]
         if task["research"] or task["review"].get("decisionReview"):
@@ -853,17 +1055,19 @@ def _turn_rows(f, root, ident=None, signals=None):
         if task["phases"]:
             summary["checkHash"] = f.digest(f.encode([summary["checkHash"],task["phases"]]).encode())[:16]
         if task["trials"]:
-            summary["trialEntry"]="浏览器先用 delivery trial，交互进程用 interactive 依赖目录，结束核对 delivery finish 与 trialEvidence"
+            summary["trialEntry"]=TRIAL_ENTRY + ("。trialHistory 仅追溯，不重测、不重问。" if task.get("trialHistory") else "")
         if ident or (task["trials"] and (task["state"]=="待验收" or task.get("signoff"))):
             project_trials(f,docs,task,summary)
         if ident:
             if screens.get(rid):
-                summary["businessScreens"] = [sum(x["standard"]==line.partition(GOAL)[0] and x.get("environment") not in task["research"] for x in screens[rid])
+                summary["businessScreens"] = [sum(x["standard"]==line.partition(GOAL)[0] and x.get("environment") not in past_trials(task) for x in screens[rid])
                                                for _,line in task["checks"]]
             if task["pendingNote"]:
                 summary["pendingNote"]=task["pendingNote"]
             if task["dependencies"]:
                 summary["dependencies"]=task["dependencies"]
+            if task.get("trialRefs"):
+                summary["trialRefs"]=task["trialRefs"]
             summary.update(trials=task["trials"], boundaries=task["boundaries"], phases=task["phases"])
         if task.get("owner"):
             observations = {k: v for k, v in task["owner"].items() if k in REPORT}
@@ -876,6 +1080,9 @@ def _turn_rows(f, root, ident=None, signals=None):
         if ident:
             summary.update(checks=task["checks"], steps=task["steps"], spec=task["spec"],
                            review=task["review"])
+        if rid in candidates:
+            summary["未引用或更新的证据待核"] = candidates[rid]
+            summary["checkHash"] = f.digest(f.encode([summary["checkHash"], candidates[rid]]).encode())[:16]
         if signals is not None:
             digest=lambda x:f.digest(f.encode(x).encode())[:16]
             signals[rid]=dict(
@@ -984,6 +1191,12 @@ def turn_check(f, root, brief):
     if brief:
         # Reuse the per-session change detection. Never advance checks or auto-bind evidence.
         for rid, row in result.get("active", result.get("changed", {})).items():
+            if "未引用或更新的证据待核" in active[rid]:
+                row["未引用或更新的证据待核"] = active[rid]["未引用或更新的证据待核"]
+            if active[rid].get("summaryReview"):
+                row["summaryReview"] = active[rid]["summaryReview"]
+            if active[rid].get("tradeoff"):
+                row["tradeoff"] = active[rid]["tradeoff"]
             if signals[rid]["unbound"]:
                 row["unboundTrials"] = signals[rid]["unbound"]
     output = clean_personal(f, result)
@@ -1083,6 +1296,171 @@ BOUNDARIES = {"confirmed":"已确认范围", "excluded":"明确排除", "constra
 def boundaries(spec):
     return {k: field(spec, label) for k, label in BOUNDARIES.items()
             if re.search("^" + label + "：", spec, re.M)}
+
+
+def trial_key(row, card):
+    return hashlib.sha256(json.dumps([row,card],ensure_ascii=False).encode()).hexdigest()
+
+
+def annotate_targets(f, head, runs, items, value):
+    """A report locator describes a run, never grants it proof credit."""
+    latest = {r["environment"]: r["run"] for r in runs}
+    targets = json.loads(field(head, "被测版本")) if re.search("^被测版本：", head, re.M) else {}
+    f.require(isinstance(items, list) and items, "请提供取证编号、被测版本和依据")
+    for item in items:
+        f.require(isinstance(item, list) and len(item)==3 and item[0] in latest.values(),
+                  "请核对本需求本轮取证编号")
+        target = [value(i, source=item) for i in (1,2)]
+        f.require(targets.setdefault(item[0], target)==target, "已登记不同版本，请核对原始依据")
+    line = "被测版本：" + json.dumps(targets, ensure_ascii=False)
+    if re.search("^被测版本：", head, re.M):
+        return re.sub("^被测版本：.*$", lambda _:line, head, flags=re.M)
+    return head.rstrip()+"\n"+line+"\n\n"
+
+
+def review_summary(head, task, request, trials, research):
+    previous = {row[0]:row[1:] for row in task["trials"]}
+    changed = any(name not in research and previous.get(name)!=details and
+                  (details[0]!="未验证" or previous.get(name, ["未验证"])[0]!="未验证")
+                  for name,*details in trials)
+    keys = [k for k in ("validation","risk","outcome") if task["owner"].get(k)
+            and k not in request and (changed or k in task.get("summaryReview", []))]
+    if keys == task.get("summaryReview", []):
+        return head
+    head = re.sub(r"^摘要待核：.*\n", "", head, flags=re.M)
+    return head.rstrip()+"\n摘要待核："+",".join(keys)+"\n\n" if keys else head
+
+
+def append_trial_refs(f,head,request,task,value):
+    # Locators never modify the attested row or grant evidence credit.
+    refs=json.loads(field(head,"实测补证")) if re.search("^实测补证：",head,re.M) else {}
+    additions=request["trialRefs"]
+    f.require(isinstance(additions,list) and additions,"请提供实测序号和补充引用")
+    for pair in additions:
+        f.require(isinstance(pair,list) and len(pair)==2 and type(pair[0]) is int
+                  and 1<=pair[0]<=len(task["trials"]),"实测补证序号从 1 开始")
+        i=pair[0]-1
+        row=task["trials"][i]
+        ref=value(1,source=pair)
+        f.require(row[1]!="未验证" and row in request.get("trials",task["trials"]) and "[实机 " not in ref,
+                  "仅给原实测补充定位，新的结果和回执请按本轮登记")
+        key=trial_key(row,task["cards"].get("trial"+str(i)))
+        if ref not in refs.setdefault(key,[]):
+            refs[key].append(ref)
+    line="实测补证："+json.dumps(refs,ensure_ascii=False)
+    if re.search("^实测补证：",head,re.M):
+        return re.sub("^实测补证：.*$",lambda _:line,head,flags=re.M)
+    return head.rstrip()+"\n"+line+"\n\n"
+
+
+def result_basis(task, index, source):
+    # Store identities rather than positions. Reordering a plan must never transfer credit.
+    cards=task["cards"]
+    return trial_key([task["checks"][index][1],cards.get("acceptance"+str(index)),
+                      task["trials"][source]],cards.get("trial"+str(source)))
+
+
+def split_results(f, docs, task, head, rows, value):
+    """Independent observations never grant formal check, trial or signoff credit."""
+    f.require(isinstance(rows,list) and rows,"请提供独立结果")
+    records={x["title"]:x for x in task.get("_results",[])}
+    seen=set()
+    files={}
+    statuses=None
+    for row in rows:
+        f.require(isinstance(row,list) and len(row) in (6,7),"请提供主项、类别、结果名、状态、范围说明、实测序号及可选报告")
+        n,kind,title,state,note,num=row[:6]
+        f.require(type(n) is int and 1<=n<=len(task["checks"]) and type(num) is int
+                  and 1<=num<=len(task["trials"]),"请核对主项及实测序号")
+        title=value(2,source=row)
+        note=value(4,source=row)
+        trial=task["trials"][num-1]
+        f.require(kind in ("核心业务","技术验证","专项场景") and state in
+                  ("已验证","部分验证","未达标","待验证","待取舍") and title not in seen,
+                  "请核对类别、状态和重复结果名")
+        seen.add(title)
+        f.require(trial_items(task,trial[0])==[n] and trial[0] not in task["research"]
+                  and trial[0] not in past_trials(task),"请选择同一主项下唯一关联的当前正式实测")
+        item=dict(title=title,kind=kind,state=state,note=note,source=trial[0],
+                  standard=task["checks"][n-1][1],basis=result_basis(task,n-1,num-1))
+        if len(row)==7:
+            name=value(6,source=row)
+            f.require(name.startswith(".delivery/evidence/files/"),"请引用项目已留存报告")
+            if name not in files:
+                files[name]=trial_digest(f,trial_file(f,docs,name))
+            item.update(file=name,digest=files[name])
+        if state=="已验证":
+            if "file" not in item and statuses is None:
+                statuses=trial_status(f,docs,task)
+            f.require(trial[1] in ("通过","部分通过") and
+                      ("file" in item or trial[1]=="通过" and statuses[num-1] in PROOFS),
+                      "已验证须引用同范围有效通过回执或已实测的独立报告")
+        old=records.get(title,{})
+        if old.get("confirmed") and dict(item,confirmed=old["confirmed"])==old:
+            item=old
+        records[title]=item
+    head=re.sub(r"^分项结果：.*\n","",head,flags=re.M)
+    return head.rstrip()+"\n分项结果："+json.dumps(list(records.values()),ensure_ascii=False)+"\n\n"
+
+
+def project_results(f, docs, task, view, evidence):
+    rows=task.get("_results")
+    if not rows:
+        return
+    files={}
+    results=[]
+    standards=[r[1] for r in task["checks"]]
+    sources=[r[0] for r in task["trials"]]
+    for row in rows:
+        item={k:row[k] for k in ("kind","title","state","note")}
+        name=row["source"]
+        n=standards.index(row["standard"])+1 if standards.count(row["standard"])==1 else 0
+        num=sources.index(name)+1 if name in sources else 0
+        item.update(check=n,trial=num)
+        valid=(n and num and trial_items(task,name)==[n] and name not in past_trials(task)
+               and name not in task["research"] and row["basis"]==result_basis(task,n-1,num-1))
+        if "file" in row:
+            path=row["file"]
+            item["file"]=path
+            if path not in files:
+                try:
+                    files[path]=trial_digest(f,trial_file(f,docs,path))
+                except (ValueError,OSError):
+                    files[path]=None
+            valid=valid and files[path]==row["digest"]
+        elif item["state"]=="已验证":
+            valid=valid and evidence[num-1] in PROOFS
+        if not valid:
+            item["state"]="待复核"
+            if row["state"] in ("未达标","待取舍") and name not in past_trials(task):
+                item["unresolved"]=row["state"]
+        elif row.get("confirmed"):
+            item["confirmed"]=row["confirmed"]
+        results.append(item)
+    view["results"]=results
+    if view is task:
+        view.pop("_results",None)
+
+
+def group_trials(f, head, task, groups, value):
+    # Input indices are revision-checked. Persist full identifiers, never row positions.
+    f.require(isinstance(groups, dict), "请按环境提供实测序号列表")
+    formal = {i: row[0] for i, row in enumerate(task["trials"], 1)
+              if row[0] not in task.get("research", {})}
+    labels = {}
+    for label, numbers in groups.items():
+        f.require(isinstance(label, str) and value(0, source=[label]) == label
+                  and label not in ("全部环境", "未分组") and isinstance(numbers, list) and numbers,
+                  "环境名称或实测列表无效")
+        for number in numbers:
+            f.require(type(number) is int and number in formal and formal[number] not in labels,
+                      "请核对正式实测序号，不能重复归类")
+            labels[formal[number]] = label
+    f.require(not groups or len(labels) == len(formal), "请覆盖全部正式实测，清空分组请传空对象")
+    head = re.sub(r"^实测环境分组：.*\n", "", head, flags=re.M)
+    if not labels:
+        return head
+    return head.rstrip() + "\n实测环境分组：" + json.dumps(labels, ensure_ascii=False) + "\n\n"
 
 
 def validate_trials(rows):
@@ -1200,20 +1578,268 @@ def patch_cards(f,head,refs,patch,value,invalid):
     return head.rstrip()+"\n"+line+"\n\n"
 
 
+def decision_matches(text,quote):
+    text=text.strip()
+    if not text.startswith("<send_user_message_question_reply>"):
+        return text==quote
+    # Only the submitted answer is user input. The question can contain unchosen options.
+    if not text.endswith("</send_user_message_question_reply>"):
+        return False
+    try:
+        replies=json.loads(text.partition(">")[2].rpartition("<")[0])
+    except ValueError:
+        return False
+    return isinstance(replies,list) and any(
+        isinstance(item,dict) and item.get("questionItemId") and isinstance(item.get("answer"),str)
+        and item["answer"].strip()==quote for item in replies)
+
+
+def decision_source(f,docs,rid,thread,quote):
+    """Verify authorship only on explicit writes. The agent checks meaning and scope."""
+    f.require(isinstance(thread,str) and re.fullmatch("[a-f0-9-]{36}",thread)
+              and (thread==current_thread() or any(t["id"]==thread and rid in t["tasks"]
+                   for t in stored(docs,"threads.json"))),"请引用当前会话或本需求关联会话")
+    base=Path(os.environ.get("CODEX_HOME") or Path.home()/".codex")/"sessions"
+    for path in base.glob("*/*/*/rollout-*-"+thread+".jsonl"):
+        if path.resolve()!=path:
+            continue
+        with path.open("rb") as stream:
+            for line in stream:
+                if b'"response_item"' not in line or b'"user"' not in line:
+                    continue
+                try:
+                    event=json.loads(line)
+                except ValueError:
+                    continue
+                msg=event.get("payload",{})
+                if (event.get("type")=="response_item" and msg.get("type")=="message" and msg.get("role")=="user"
+                        and any(part.get("type")=="input_text" and decision_matches(part.get("text",""),quote)
+                                for part in msg.get("content",[]))):
+                    return event["timestamp"]
+    raise ValueError("未核对到负责人原话，保留原缺口。先核对关联会话的完整消息或选项卡实际答复，不要求重复确认")
+
+
+def defer_trials(f,docs,head,task,data,value):
+    f.require(isinstance(data,dict) and {"quote","items"}<=data.keys()<={"thread","quote","items"}
+              and isinstance(data["items"],list) and data["items"],"请指定负责人原话和暂缓范围")
+    quote=value("quote",multiline=True,source=data)
+    f.require(len(quote)<=1200 and "## 证据与决定" not in quote and "## 验收项" not in quote,
+              "请核对可留存的完整消息或选项卡答复，保留原缺口")
+    thread=data.get("thread",current_thread())
+    at=decision_source(f,docs,task["id"],thread,quote)
+    verified={}
+    statuses=trial_status(f,docs,task,verified=verified)
+    records=json.loads(field(head,"实测暂缓")) if re.search("^实测暂缓：",head,re.M) else {}
+    seen=set()
+    for item in data["items"]:
+        f.require(isinstance(item,dict) and set(item)=={"trial","scope","resume","remaining"}
+                  and type(item["trial"]) is int and 1<=item["trial"]<=len(statuses)
+                  and item["trial"] not in seen,"请逐组说明暂缓范围、恢复条件和其他缺口")
+        seen.add(item["trial"])
+        i=item["trial"]-1
+        row=task["trials"][i]
+        name=row[0]
+        card=task["cards"].get("trial"+str(i))
+        f.require(name not in task["research"] and row[1]=="部分通过" and card
+                  and statuses[i] in PROOFS and name in verified,"仅有本轮有效证据的正式部分通过项可暂缓未验条件")
+        pending="" if item["remaining"]=="" else value("remaining",source=item)
+        record=dict(scope=value("scope",source=item),resume=value("resume",source=item),remaining=pending,
+                    quote=quote,at=at,thread=thread,run=verified[name]["run"],row=trial_key(row,None),key=trial_key(row,card),
+                    basis=review_basis(task["spec"],task["checks"]))
+        old=records.get(name)
+        f.require(not old or old==record or old["at"]<at,"不得用同一决定改写其他缺口或回放旧决定")
+        records[name]=record
+    task["conditions"]=current_conditions(task,records)
+    line="实测暂缓："+json.dumps(records,ensure_ascii=False)
+    if re.search("^实测暂缓：",head,re.M):
+        return re.sub("^实测暂缓：.*$",lambda _:line,head,flags=re.M)
+    return head.rstrip()+"\n"+line+"\n\n"
+
+
+def current_conditions(task,records):
+    basis=review_basis(task["spec"],task["checks"])
+    return {row[0]:c for i,row in enumerate(task["trials"])
+            if (c:=records.get(row[0])) and c["basis"]==basis and
+            c["key"]==trial_key(row,task["cards"].get("trial"+str(i)))}
+
+
+def trial_passed(row,conditions=None):
+    decision=(conditions or {}).get(row[0])
+    return row[1]=="通过" or bool(row[1]=="部分通过" and decision and not decision["remaining"]
+                                   and "[实机 "+decision["run"]+"]" in row[3]
+                                   and decision["row"]==trial_key(row,None))
+
+
+def scope_keys(task, runs):
+    latest = {r["environment"]: r["run"] for r in runs}
+    basis = review_basis(task["spec"], task["checks"])
+    return {row[0]: trial_key([basis, row, latest.get(row[0])], task["cards"].get("trial"+str(i)))
+            for i,row in enumerate(task["trials"]) if row[0] not in task["research"]}
+
+
+def trial_items(task, name):
+    """Use the same exact title as the board for plans without a run."""
+    label = name.partition(" · ")[2]
+    matches=[]
+    for i,(_,line) in enumerate(task["checks"]):
+        card=task["cards"].get("acceptance"+str(i))
+        title=card[0].partition(" · ")[0] if card else line.partition(GOAL)[0]
+        if label and title==label:
+            matches.append(i+1)
+    return matches
+
+
+def current_history(task, records, runs):
+    keys = scope_keys(task, runs)
+    return {name: {k:record[k] for k in ("status","reason","target","run","at","sources","remaining") if k in record}
+            for name,record in records.items()
+            if keys.get(name)==record["key"] and
+            all(keys.get(source)==key for source,key in record.get("sourceKeys",{}).items()) and
+            ("sources" not in record or trial_items(task,name)==[record["item"]]) and
+            ("target" not in record or keys.get(record["target"])==record["targetKey"])}
+
+
+def apply_history(task, records, runs):
+    valid=current_history(task,records,runs)
+    for key,partial in (("trialCoverage",True),("trialHistory",False)):
+        entries={n:v for n,v in valid.items() if bool(v.get("remaining"))==partial}
+        if entries:
+            task[key]=entries
+        else:
+            task.pop(key,None)
+
+
+def checked_scope(task, statuses):
+    if not task.get("trialHistory") and not task.get("trialCoverage"):
+        return task
+    proven = {r[0] for r,s in zip(task["trials"],statuses,strict=True) if r[1]=="通过" and s in PROOFS}
+    effective=dict(task)
+    for key in ("trialHistory","trialCoverage"):
+        if key in task:
+            effective[key]={k:v for k,v in task[key].items()
+                            if ("target" not in v or v["target"] in proven)
+                            and all(n in proven for n in v.get("sources",[]))}
+    return effective
+
+
+def past_trials(task):
+    return task.get("research",{}).keys() | task.get("trialHistory",{}).keys()
+
+
+def record_scope(f, docs, head, task, data, value, ledger):
+    """Resolve an earlier failure against a separate proof, or record a scoped owner decision."""
+    f.require(isinstance(data,dict) and set(data)<={"coverage","fixed","excluded","thread","quote","resolvedProposal"}
+              and (data.get("fixed") or data.get("excluded") or data.get("coverage")), "请指定修复或本次排除的实测组")
+    rows = task["trials"]
+    runs = ledger.get(task["id"],[])
+    latest = {r["environment"]:r for r in runs}
+    keys = scope_keys(task,runs)
+    records = json.loads(field(head,"实测沿革")) if re.search("^实测沿革：",head,re.M) else {}
+    verified = {}
+    statuses = trial_status(f,docs,task,ledger=ledger,verified=verified)
+    seen = set()
+    def name_at(n):
+        f.require(type(n) is int and 1<=n<=len(rows) and rows[n-1][0] in keys,"请核对正式实测序号")
+        return rows[n-1][0]
+    if data.get("excluded"):
+        thread = data.get("thread",current_thread())
+        quote = value("quote",source=data,multiline=True) if "quote" in data else ""
+        f.require(quote and len(quote)<=1200 and "## 验收项" not in quote and "## 证据与决定" not in quote,
+                  "排除范围须引用明确的负责人决定")
+        at = decision_source(f,docs,task["id"],thread,quote)
+    coverage=data.get("coverage",[])
+    f.require(isinstance(coverage,list),"覆盖关系须为列表")
+    for item in coverage:
+        f.require(isinstance(item,list) and len(item)==4 and isinstance(item[1],list) and item[1],
+                  "请指定计划组、凭据组、已覆盖条件和剩余缺口")
+        name=name_at(item[0])
+        ids=trial_items(task,name)
+        sources=[name_at(n) for n in item[1]]
+        remaining=value(3,source=item) if item[3]!="" else ""
+        f.require(name not in seen and len(ids)==1 and len(set(sources))==len(sources)
+                  and name not in latest and rows[item[0]-1][1]=="未验证"
+                  and "trial"+str(item[0]-1) in task["cards"] and task.get("trialHistory",{}).get(name,{}).get("status") in (None,"已覆盖"),
+                  "仅可关联主项唯一、尚未执行的原计划，不覆盖已有结果或决定")
+        standard=task["checks"][ids[0]-1][1].partition(GOAL)[0]
+        for number,source in zip(item[1],sources):
+            f.require(rows[number-1][1]=="通过" and statuses[number-1] in PROOFS
+                      and verified.get(source,{}).get("standard")==standard
+                      and "trial"+str(number-1) in task["cards"],
+                      "只能复用同一主项本轮核实通过的正式凭据")
+        f.require(remaining or name.startswith("[非页面] ") or any(verified[n]["images"] for n in sources),
+                  "文件不能替代页面验证，请保留剩余缺口")
+        seen.add(name)
+        records[name]=dict(key=keys[name],item=ids[0],sources=sources,
+                           sourceKeys={n:keys[n] for n in sources},reason=value(2,source=item),
+                           status="部分覆盖" if remaining else "已覆盖",remaining=remaining)
+    for kind,size in (("fixed",3),("excluded",2)):
+        items = data.get(kind,[])
+        f.require(isinstance(items,list),"请逐组指定实测沿革")
+        for item in items:
+            f.require(isinstance(item,list) and len(item)==size,"请核对原组、复验组和覆盖说明")
+            name = name_at(item[0])
+            f.require(name not in seen,"同一组不能重复处理")
+            seen.add(name)
+            record = dict(key=keys[name], reason=value(size-1,source=item))
+            if kind=="fixed":
+                target = name_at(item[1])
+                source = latest.get(name)
+                proof = latest.get(target)
+                f.require(rows[item[0]-1][1]=="失败" and rows[item[1]-1][1]=="通过"
+                          and target in verified and statuses[item[1]-1] in PROOFS
+                          and "trial"+str(item[1]-1) in task["cards"]
+                          and (name.startswith("[非页面] ")==target.startswith("[非页面] "))
+                          and (not source or (source["standard"]==proof["standard"]
+                                              and runs.index(source)<runs.index(proof))),
+                          "修复须指向同类、同验收项的后续通过回执，请核对覆盖范围")
+                if not source:
+                    # A legacy failure may lack a run. Require a dated, pre-retest snapshot.
+                    events = stored(docs,"evolution.json").get(task["id"],[])
+                    f.require(any(e["at"]<proof["at"] and rows[item[0]-1] in json.loads(line[5:])
+                                  for e in events for line in e.get("before","").splitlines()
+                                  if line.startswith("实机验收：")), "未找到早于复验的原失败快照")
+                record.update(status="已修复",target=target,targetKey=keys[target],run=proof["run"])
+            else:
+                f.require(rows[item[0]-1][1]!="通过","不能排除通过组或复验依据")
+                record.update(status="不纳入本次验收",thread=thread,quote=quote,at=at)
+            old = records.get(name)
+            f.require(not old or old==record or old["key"]!=record["key"] or
+                      (kind=="excluded" and old.get("at","")<at) or
+                      (kind=="fixed" and old.get("targetKey")!=record["targetKey"]),
+                      "不得改写原决定或复验说明")
+            records[name] = record
+    apply_history(task,records,runs)
+    f.require(formal_trials(task),"不能将全部正式实测移出本次验收")
+    if "resolvedProposal" in data:
+        trade = task.get("tradeoff",{})
+        f.require(data.get("excluded") and trade.get("status")=="待负责人决定"
+                  and trade.get("scope") and data["resolvedProposal"]==trade["scope"],
+                  "仅可按明确决定收起对应的待定建议")
+        head = re.sub(r"^交付取舍：.*\n","",head,flags=re.M)
+    line = "实测沿革："+json.dumps(records,ensure_ascii=False)
+    if re.search("^实测沿革：",head,re.M):
+        return re.sub("^实测沿革：.*$",lambda _:line,head,flags=re.M)
+    return head.rstrip()+"\n"+line+"\n\n"
+
+
 def formal_trials(task):
-    return [row for row in task["trials"] if row[0] not in task.get("research",{})]
+    skip = past_trials(task)
+    return [row for row in task["trials"] if row[0] not in skip]
 
 
-def formal_ready(trials, statuses, research):
-    results=[row[1]=="通过" and proof=="已留现场截图"
+PROOFS = ("已留现场截图","已核对文件摘要")
+
+
+def formal_ready(trials, statuses, research, conditions=None):
+    results=[trial_passed(row,conditions) and proof in PROOFS
              for row,proof in zip(trials,statuses,strict=True) if row[0] not in research]
     return bool(results) and all(results)
 
 
-def review_reset(phases,trials,research):
+def review_reset(phases,trials,research,conditions=None):
     if any(p[1]!="已完成" for p in phases):
         return "进行中"
-    if any(row[1]!="通过" for row in trials if row[0] not in research):
+    if any(not trial_passed(row,conditions) for row in trials if row[0] not in research):
         return "待复验"
     return None
 
@@ -1260,6 +1886,65 @@ def step_trace(f, docs, task, ref):
                 result["history"].append(dict(replacedAt=event["at"], done=old[0], proof=old[2]))
             last = old
     return clean_personal(f, result)
+
+
+def planning_review(task, data):
+    """Compare pre-development plans with the Dashboard's unique title links, not test results."""
+    if task["state"] not in ("待确认","待开发") or not task["checks"]:
+        return
+    if not ({"reframe","groups","phases","trials","cards","goals"} & data.keys()):
+        return
+    trials=formal_trials(task)
+    if (any(p[1]!="未开始" for p in task["phases"]) or
+            any(r[1]!="未验证" or r[3] for r in trials) or
+            any(done for done,_ in task["checks"]) or
+            any(step[0] for group in task["steps"] for step in group)):
+        return
+    def brief(ids):
+        return "、".join(map(str,ids[:8]))+("等" if len(ids)>8 else "")
+    facts=[]
+    pending=task["review"]["openDecisions"]
+    if pending:
+        facts.append("待决 "+brief(pending)+"，核对方案变化对建议的影响，需取舍时主动说明")
+    if not task["phases"]:
+        facts.append("未登记开发阶段")
+    items=range(1,len(task["checks"])+1)
+    missing=[n for n in items if not task["steps"][n-1]]
+    if missing:
+        facts.append("未拆子项 "+brief(missing))
+    if not trials:
+        facts.append("未登记正式自测计划")
+    else:
+        # Before any run, proofItems can only associate an exact, unambiguous title.
+        titles={}
+        for i,(_,line) in enumerate(task["checks"],1):
+            scenario=task["cards"].get("acceptance"+str(i-1))
+            title=scenario[0].partition(" · ")[0] if scenario else ""
+            titles.setdefault(title or line.partition(GOAL)[0],[]).append(i)
+        linked=set()
+        counts={}
+        unmatched=0
+        for row in trials:
+            label=row[0].partition(" · ")[2]
+            ids=titles.get(label,[])
+            if label and len(ids)==1:
+                linked.add(ids[0])
+                counts[ids[0]]=counts.get(ids[0],0)+1
+            else:
+                unmatched+=1
+        missing=[n for n in items if n not in linked]
+        if missing:
+            facts.append("未关联自测的主项 "+brief(missing))
+        if unmatched:
+            facts.append(f"{unmatched} 组自测未唯一关联")
+        multi=[n for n,count in counts.items() if count>1]
+        if multi:
+            facts.append("主项 "+brief(multi)+" 含多组验证，独立业务结果分条验收，按核心业务、技术验证、专项场景整理 results，区分正常入口、隔离反例及可复用证据，明确各自完成条件")
+        if "trials" in data and any("trial"+str(i) not in task["cards"] for i,r in enumerate(task["trials"]) if r in trials):
+            facts.append("明确可用环境、操作、可核对的预期和证据，无法执行或代价过高时先说明影响并请负责人取舍")
+    if facts:
+        return ("本轮授权内有依据的遗漏直接补齐，暂不能补的说明原因和后续安排。"
+                "简单项不强拆，不代开工。"+"。".join(facts)+"。")
 
 
 def progress_receipt(task, data):
@@ -1332,16 +2017,17 @@ def lint_task(f,docs,t,*,files=False):
     if statuses is None:
         statuses=trial_status(f,docs,t)
     pending_runs={}
+    skip=past_trials(checked_scope(t,statuses))
     for i,(row,status) in enumerate(zip(t["trials"],statuses,strict=True)):
-        if row[0] in t.get("research",{}):
+        if row[0] in skip:
             continue
-        if status=="已留图，待核对本轮结果":
-            issue("trial.unbound",f"实测 {i+1} 已留图，核对结果后按本轮回执登记")
-        elif status!="已留现场截图" and (row[1]!="未验证" or row[3]):
+        if status in PENDING_PROOFS:
+            issue("trial.unbound",f"实测 {i+1} {status}，请按本轮回执登记")
+        elif status not in PROOFS and (row[1]!="未验证" or row[3] or status not in ("暂无现场截图","暂无文件回执")):
             issue("proof",row[0]+" · "+status)
         if row[1]=="失败":
             issue("trial.failed",row[0]+" · 失败","info")
-        elif row[1]!="通过":
+        elif not trial_passed(row,t.get("conditions")):
             pending_runs[row[1]]=pending_runs.get(row[1],0)+1
     if pending_runs:
         issue("pending","实测记录 · "+"、".join(f"{name} {count}" for name,count in pending_runs.items()),"info")
@@ -1482,7 +2168,7 @@ def progress_groups(f, task, entries):
 
 def update_steps(f, task, request, history):
     """Validate incremental edits. Reframing is handled independently."""
-    f.require(not set(request) - ({"started","completion","recommendations","research","decisionReview","cards","trials","scopeReview","reframe","phases","op","id","revision","progress","groups","goals","next","token","supplement","decisions","alternatives"} | REPORT.keys()), "仅支持决策、补充说明、用户目标、子项、阶段说明、实测结果、风险和下一步")
+    f.require(not set(request) - ({"resultAck","results","trialScope","defer","trialTargets","trialRefs","trialEnvironments","started","completion","recommendations","research","decisionReview","cards","trials","scopeReview","reframe","phases","op","id","revision","tradeoff","progress","groups","goals","next","token","supplement","decisions","alternatives"} | REPORT.keys()), "仅支持决策、补充说明、用户目标、子项、阶段说明、实测结果、风险和下一步")
     changes = request.get("groups", [])
     if "progress" in request:
         f.require("groups" not in request and "reframe" not in request, "子项进展与结构变更请分开核对")
@@ -1500,7 +2186,7 @@ def update_steps(f, task, request, history):
                   and not any(x in text for x in (GOAL, "## 验收项", "## 证据与决定", "敏感内容已省略", "\x00")),
                   "请填写脱敏单行用户目标")
         goals[index] = text
-    f.require(isinstance(changes, list) and ("completion" in request or "recommendations" in request or "research" in request or "cards" in request or "trials" in request or "reframe" in request or "phases" in request or changes or goals or request.get("alternatives") or request.get("decisions") or "supplement" in request or "next" in request or REPORT.keys() & request.keys()), "缺少更新内容")
+    f.require(isinstance(changes, list) and ("resultAck" in request or "results" in request or "trialScope" in request or "defer" in request or "trialTargets" in request or "trialRefs" in request or "trialEnvironments" in request or "tradeoff" in request or "completion" in request or "recommendations" in request or "research" in request or "cards" in request or "trials" in request or "reframe" in request or "phases" in request or changes or goals or request.get("alternatives") or request.get("decisions") or "supplement" in request or "next" in request or REPORT.keys() & request.keys()), "缺少更新内容")
     seen = set()
     for change in changes:
         f.require(isinstance(change, dict) and set(change) == {"index","steps"}, "请指定主项序号与子项")
@@ -1724,6 +2410,7 @@ def checklist_delta(task):
 
 def requirements(docs, active_only=False, *, selected=None, light=False):
     evolution=None
+    trade_runs = None
     tasks = {}
     indexed = set()
     lines = personal_text(docs / 'CHECKLIST.md').splitlines()
@@ -1769,6 +2456,30 @@ def requirements(docs, active_only=False, *, selected=None, light=False):
                           steps=steps, development={"done": sum(row[0] for row in children), "total": len(children)},
                           checks=checks, done=done, spec=contract, refs=refs, owner=owner_notes(head, contract), decisions=decision_items(contract),
                           history=history.strip(), archive=field(head,'归档记录') if state=='已归档' else '')
+        if re.search("^摘要待核：",head,re.M):
+            tasks[rid]["summaryReview"] = field(head,"摘要待核").split(",")
+        if trials and not light and re.search("^被测版本：",head,re.M):
+            tasks[rid]["_targets"] = json.loads(field(head,"被测版本"))
+        if re.search("^实测沿革：",head,re.M):
+            if trade_runs is None:
+                trade_runs = stored(docs,"trial-runs.json")
+            records = json.loads(field(head,"实测沿革"))
+            apply_history(tasks[rid],records,trade_runs.get(rid,[]))
+        if re.search("^实测暂缓：",head,re.M):
+            tasks[rid]["conditions"]=current_conditions(tasks[rid],json.loads(field(head,"实测暂缓")))
+        if re.search("^分项结果：",head,re.M):
+            tasks[rid]["_results"]=json.loads(field(head,"分项结果"))
+        if re.search("^实测环境分组：",head,re.M):
+            labels = json.loads(field(head,"实测环境分组"))
+            if not isinstance(labels,dict) or not all(isinstance(v,str) and v.strip() and v!="全部环境"
+                                                      for v in labels.values()):
+                raise ValueError("请核对实测环境分组")
+            tasks[rid]["trialEnvironments"] = {row[0]: labels.get(row[0], "未分组")
+                                               for row in trials if row[0] not in research}
+        if not light and re.search("^实测补证：",head,re.M):
+            refs=json.loads(field(head,"实测补证"))
+            tasks[rid]["trialRefs"]={str(i+1):refs[key] for i,row in enumerate(trials)
+                if (key:=trial_key(row,cards.get("trial"+str(i)))) in refs}
         tasks[rid]["dependencies"]=phase_dependencies(contract,phases,tasks[rid]["decisions"])
         # Describe observable coverage only. An empty group may need no breakdown.
         tasks[rid]["review"] = {
@@ -1803,7 +2514,7 @@ def requirements(docs, active_only=False, *, selected=None, light=False):
                 tasks[rid]["completionStale"]=True
         if state in ("已完成","待发布") and re.search("^验收回执：",head,re.M):
             receipt=json.loads(field(head,"验收回执"))
-            reset=review_reset(phases,trials,research)
+            reset=review_reset(phases,trials,past_trials(tasks[rid]),tasks[rid].get("conditions"))
             if (not reset and receipt["target"]==state and done==len(checks)
                     and receipt["basis"]==review_basis(contract,checks)):
                 tasks[rid]["signoff"]=receipt
@@ -1811,6 +2522,21 @@ def requirements(docs, active_only=False, *, selected=None, light=False):
                 tasks[rid].update(state=reset or "待复验",next="此前验收依据已变化，请重新核对。")
         if re.search("^验收反馈：",head,re.M):
             tasks[rid]["feedback"]=open_feedback(checks,json.loads(field(head,"验收反馈")))
+        if re.search("^交付取舍：",head,re.M):
+            trade = json.loads(field(head,"交付取舍"))
+            if state not in TRADE_STATES:
+                trade = {"status":"依据已变，原取舍仅供追溯"}
+            elif trade["status"] in TRADE_CHOICES and "context" in trade:
+                trade = project_trade(trade,tasks[rid])
+            else:
+                if trade_runs is None:
+                    trade_runs = stored(docs,"trial-runs.json")
+                if trade["basis"] != trade_basis(contract,head,scope,trade_runs.get(rid,[])):
+                    if trade["status"] in TRADE_CHOICES:
+                        trade["review"]="旧版决定的依据有变化，先核对影响，不推定放行。"
+                    else:
+                        trade = {"status":"依据已变，原取舍仅供追溯"}
+            tasks[rid]["tradeoff"] = trade
         metadata = re.findall(r'^管理记录：(.*)$', head, re.M)
         if metadata:
             if len(metadata) != 1:
@@ -1848,7 +2574,7 @@ def personal_model(f, root):
         threads.append({key: thread[key] for key in ('id','name','date','archived','tasks','basis')})
         seen.add(tid)
     threads.sort(key=lambda item: item['date'], reverse=True)
-    config = f.read(root / f.CONFIG, {})
+    config = f.read(f.config_path(root), {})
     for name in config.get('requiredLocal', []):
         path = local / name
         f.require(not Path(name).is_absolute() and path.resolve() == path
@@ -1907,22 +2633,92 @@ class StaleEdit(ValueError):
     pass
 
 
-def managed_revision(f, root):
+def framework_matches(f, root):
+    folder = Path(__file__).resolve().parent
+    owner = "delivery" if (folder / "install.py").is_file() else folder.parent.name
+    return owner in ("agent", "delivery") and f.read(f.config_path(root))["framework"] == owner.capitalize()+" Foundry"
+
+
+def agent_sources(f, root):
+    config = f.config_path(root)
+    if not config.is_file() or f.read(config)["framework"] != "Agent Foundry":
+        return []
+    return [root / name for name in (".delivery/reference/agent.json",
+            "docs/agent-quality/behaviors.csv", "docs/agent-quality/capabilities.csv")]
+
+
+def agent_view(f, root, paths):
+    import csv
+    index, behaviors, capabilities = paths
+    data = f.read(index) if index.is_file() else {}
+    # Never expose arbitrary columns from a project table.
+    allowed = ["核对条件", "验证方式"]
+    extra = data.pop("displayColumns", [])
+    if isinstance(extra, list):
+        allowed.extend(name for name in extra if isinstance(name, str) and name.strip())
+    data["extraLabels"] = []
+    for key, path, width in (("beh", behaviors, 8), ("cap", capabilities, 5)):
+        rows = []
+        if path.is_file():
+            with path.open(encoding="utf-8-sig", newline="") as stream:
+                reader = csv.reader(stream)
+                header = next(reader, [])
+                if key == "beh":
+                    columns = f.behavior_columns(header)
+                    names = [name.strip() for name in header]
+                    labels = [name for name in dict.fromkeys(allowed)
+                              if names.count(name)==1 and names.index(name)>=8 and name not in f.BEHAVIOR_FIELDS]
+                    data["extraLabels"] = labels
+                    columns.extend(names.index(name) for name in labels)
+                for row in reader:
+                    if not row:
+                        continue
+                    f.require(len(row) >= width, "能力目录列缺失，请核对原表")
+                    if key == "beh":
+                        fields = [row[i] if i is not None and i < len(row) else "" for i in columns]
+                        rows.append(row[:7] + (fields if any(i is not None for i in columns[1:]) else fields[:1]))
+                    else:
+                        rows.append(row[:width])
+        data[key] = rows
+    return clean_personal(f, data)
+
+
+def managed_revision(f, root, selected=None):
     docs = root / ".delivery"
     paths = [docs / name for name in ("project.json", "CHECKLIST.md", "state/threads.json",
              "state/trial-runs.json", "state/screens.json", "state/evolution.json", "state/changes.json", "state/removed.json", "state/shelved.json", "state/links.json", "state/claims.json", "state/sources.json", "evidence/index.json",
              "evidence/manifest.json", "evidence/missing.json", "archives/index.json")]
+    paths.append(docs / "project.local.json")
     for folder in sorted((docs / "requirements").glob("R[0-9]*")):
+        if selected and folder.name != selected:
+            continue
         paths.extend([folder / "SPEC.md", folder / "CHECKLIST.md"])
+    paths.extend(agent_sources(f, root))
     version = {}
     for path in paths:
         f.require(path.resolve() == path and not path.is_symlink(), "资料不可为链接")
-        version[str(path.relative_to(docs))] = f.digest(path.read_bytes()) if path.exists() else None
+        name = str(path.relative_to(docs if docs in path.parents else root))
+        if selected and path == docs / "CHECKLIST.md":
+            version[name] = [line for line in personal_text(path).splitlines()
+                             if line.startswith("| " + selected + " |") or "requirements/" + selected + "/" in line]
+        elif selected and name in {"state/screens.json", "state/trial-runs.json", "state/evolution.json",
+                                    "state/removed.json", "state/shelved.json", "state/links.json"}:
+            version[name] = stored(docs, path.name).get(selected)
+        elif selected and name in {"state/changes.json", "state/threads.json"}:
+            # Notifications and session membership are not editable by a CLI update.
+            continue
+        else:
+            version[name] = f.digest(path.read_bytes()) if path.exists() else None
     for rid,records in stored(docs,"trial-runs.json").items():
-        if not re.fullmatch("R[0-9]+",rid):
+        if not re.fullmatch("R[0-9]+",rid) or (selected and selected != rid):
             continue
         latest={entry["environment"]:entry for entry in records}
         for record in latest.values():
+            if record.get("file"):
+                try:
+                    version[rid+"/"+record["run"]]=trial_file(f,docs,record["file"]).stat().st_mtime_ns
+                except (ValueError,OSError):
+                    version[rid+"/"+record["run"]]=None
             for key in record["images"]:
                 if not re.fullmatch("[a-f0-9]{64}",key):
                     continue
@@ -1931,6 +2727,8 @@ def managed_revision(f, root):
                     version[rid+"/"+key]=path.stat().st_mtime_ns if path.resolve()==path else None
                 except FileNotFoundError:
                     version[rid+"/"+key]=None
+    if selected:
+        return "req-" + f.digest(f.encode([f.project_key(root), selected, version]).encode())
     return f.digest(f.encode(version).encode())
 
 
@@ -2024,7 +2822,7 @@ function watch(page) {
         fs.writeFileSync(__dirname+'/'+key+'.png',image,{flag:'wx',mode:0o600});
         count++;
       }
-    }catch(e){ /* Any missing result is reported by the parent at exit. */ }
+    }catch(e){ fs.writeFileSync(__dirname+'/capture-error','1',{mode:0o600}); }
     finally{running=false}
   }
   let queue=Promise.resolve();
@@ -2094,38 +2892,109 @@ console.error('实机取证监听已加载 · 仅支持 launch 新建隔离浏�
 """
 
 
+def condition_view(task,statuses):
+    result={}
+    for row,status in zip(task["trials"],statuses,strict=True):
+        c=task.get("conditions",{}).get(row[0])
+        if c and status in PROOFS:
+            result[row[0]]=dict(scope=c["scope"],resume=c["resume"],remaining=c["remaining"],
+                                status="部分通过" if c["remaining"] else "有条件通过")
+    return result
+
+
 def project_trials(f, docs, task, view):
     verified={}
-    evidence=trial_status(f,docs,task,verified=verified)
+    ledger=stored(docs,"trial-runs.json")
+    evidence=trial_status(f,docs,task,ledger=ledger,verified=verified)
+    project_results(f,docs,task,view,evidence)
+    effective=checked_scope(task,evidence)
+    if task["trials"] and (view is not task or not separated(task)):
+        finish=finish_from_proofs(task,evidence,verified,view.get("results",[]))
+        if view is task:
+            view["finish"]=clean_personal(f,finish)
+        else:
+            for key in ("reviewableItems","reuse"):
+                if key in finish:
+                    view[key]=finish[key]
+    for key in ("trialHistory","trialCoverage"):
+        if task.get(key):
+            view[key]=effective[key]
     groups={}
+    skip=past_trials(effective)
     for row,status in zip(task["trials"],evidence):
         name,result,_,_=row
-        if name in task.get("research",{}):
+        if name in skip:
             continue
-        label=name.partition(" · ")[0] or name
+        label=task.get("trialEnvironments",{}).get(name) or name.partition(" · ")[0] or name
         g=groups.setdefault(label,dict(total=0,passed=0,partial=0,failed=0,unverified=0,documented=0,images=0))
         g["total"]+=1
-        g["passed"]+=int(result=="通过" and status=="已留现场截图")
-        g["partial"]+=int(result=="部分通过")
+        passed=trial_passed(row,task.get("conditions")) and status in PROOFS
+        g["passed"]+=int(passed)
+        if passed and result=="部分通过":
+            g["conditional"]=g.get("conditional",0)+1
+        g["partial"]+=int(result=="部分通过" and not passed)
         g["failed"]+=int(result=="失败")
-        g["unverified"]+=int(result=="未验证")
+        if name in effective.get("trialCoverage",{}):
+            g["coveredPart"]=g.get("coveredPart",0)+1
+        else:
+            g["unverified"]+=int(result=="未验证")
         if name in verified:
             g["documented"]+=1
             g["images"]+=len(verified[name]["images"])
+    if task.get("summaryReview"):
+        view["summaryReview"] = task["summaryReview"]
+    if view is task or task.get("_targets"):
+        origins, targets = {}, {}
+        registered = task.get("_targets", {})
+        if view is task:
+            view.pop("_targets", None)
+        names = {row[0] for row in task["trials"]}
+        for run in ledger.get(task["id"], []):
+            name = run["environment"]
+            if name not in names:
+                continue
+            origins[name] = run.get("checkout")
+            targets.pop(name, None)
+            if run["run"] in registered:
+                targets[name] = registered[run["run"]]
+        if targets:
+            view["trialTargets"] = targets
+        if view is task and any(origins.values()):
+            view["trialOrigins"] = origins
     if groups:
         view["environments"]=groups
+        if task.get("trialEnvironments") and view is not task:
+            view["trialEnvironments"]=task["trialEnvironments"]
         if view is task:
             view["currentImages"]=verified
     view["trialEvidence"]=evidence
+    if task.get("conditions"):
+        view["trialConditions"]=condition_view(task,evidence)
     if task.get("research"):
         view["research"]=task["research"]
-    if task["trials"] and not formal_ready(task["trials"],evidence,task.get("research",{})):
+    if task["trials"] and not formal_ready(task["trials"],evidence,skip,task.get("conditions")):
         if task.get("signoff") and task["state"]=="待发布":
             view.pop("signoff",None)
             view.update(state="待复验",next="本轮实测依据有变化，发布前请复核。")
         elif task["state"]=="待验收":
             view["state"]="待复验"
             view["reviewHold"]="本轮实测结果或证据尚未核齐，暂不能签收。保留已确认项，核齐后可继续验收。"
+
+
+def trial_file(f,docs,name):
+    f.require(isinstance(name,str) and name.strip() and len(name)<=500 and len(name.splitlines())==1
+              and f.public(name,limit=None)==name and not Path(name).is_absolute(),"请使用脱敏的项目相对文件名")
+    path=docs.parent/name
+    f.require(path.resolve()==path and docs.parent in path.parents
+              and not {".git",".."} & set(Path(name).parts)
+              and (docs not in path.parents or docs/"evidence"/"files" in path.parents),
+              "证据文件不能越界、使用链接或引用工具状态")
+    return path
+
+
+def trial_digest(f,path):
+    f.require(path.is_file() and 0<path.stat().st_size<=8*1024*1024,"请提供非空的脱敏报告或日志摘录，最大 8 MiB")
+    return f.digest(path.read_bytes())
 
 
 def trial_status(f, docs, task, *, ledger=None, verified=None):
@@ -2135,20 +3004,33 @@ def trial_status(f, docs, task, *, ledger=None, verified=None):
     standards=[title.partition(GOAL)[0] for _,title in task["checks"]]
     screens=stored(docs,"screens.json").get(rid,[])
     result=[]
-    for row in task["trials"]:
+    for i,row in enumerate(task["trials"]):
         last=next((r for r in reversed(runs) if r["environment"]==row[0]),None)
         status="已实测，缺现场截图" if row[1] in ("通过","部分通过","失败") else "暂无现场截图"
         if row[1]=="待复验" and row[3]:
             status="已登记依据，缺现场截图"
+        if row[0].startswith("[非页面] "):
+            status="暂无文件回执" if row[1]=="未验证" else "未核齐本轮文件证据"
         if last:
             status=last["status"]
             same = last.get("bound",last["trial"])==row
+            if "card" in last and last["card"]!=task["cards"].get("trial"+str(i)):
+                same=False
             if not last["images"] and status=="已留现场截图":
                 status="缺现场截图"
-            if "bound" not in last and last["images"]:
+            if "bound" not in last and last["images"] and status=="已留现场截图":
                 status="已留图，待核对本轮结果"
             if not same or standards.count(last["standard"])!=1:
                 status="记录已变化，待重新核对"
+            elif last.get("file"):
+                try:
+                    path=trial_file(f,docs,last["file"])
+                    f.require(row[0].startswith("[非页面] ") and trial_digest(f,path)==last["sha256"],"文件不匹配")
+                    status="已核对文件摘要" if "bound" in last else "已留文件，待核对本轮结果"
+                    if verified is not None and "bound" in last:
+                        verified[row[0]]=dict(run=last["run"],images=[],standard=last["standard"],file=last["file"])
+                except (ValueError,OSError):
+                    status="证据文件缺失或摘要变化"
             elif last["images"]:
                 keys={s["key"] for s in screens if s.get("run")==last["run"] and s["standard"]==last["standard"]}
                 try:
@@ -2167,31 +3049,92 @@ def trial_finish(f,docs,task):
     """A complete evidence set never signs off a business acceptance item."""
     runs={}
     statuses=trial_status(f,docs,task,verified=runs)
+    view={}
+    project_results(f,docs,task,view,statuses)
+    return finish_from_proofs(task,statuses,runs,view.get("results",[]))
+
+
+def finish_from_proofs(task,statuses,runs,results=()):
     issues=[]
     proofs=[]
+    task=checked_scope(task,statuses)
+    skip=past_trials(task)
     standards=[title.partition(GOAL)[0] for _,title in task["checks"]]
+    passed_by_item={}
+    blocked=set()
+    planned={}
     for i,(row,status) in enumerate(zip(task["trials"],statuses,strict=True)):
-        if row[0] in task.get("research",{}):
+        if row[0] in skip:
             continue
         reasons=[]
         if row[0] in runs:
             run=runs[row[0]]
             proofs.append(dict(number=i+1,item=standards.index(run["standard"])+1,images=len(run["images"])))
-        if row[1]!="通过":
+            if run.get("file"):
+                proofs[-1]["file"]=run["file"]
+        if not trial_passed(row,task.get("conditions")) or (status not in PROOFS and row[1]=="部分通过"):
             reasons.append(row[1])
+            remaining=task.get("conditions",{}).get(row[0],{}).get("remaining")
+            if remaining:
+                reasons.append(remaining)
         if "trial"+str(i) not in task["cards"]:
             reasons.append("缺版本、操作和预期")
-        if status!="已留现场截图":
+        if status not in PROOFS:
             reasons.append(status)
         if reasons:
-            issues.append(dict(number=i+1,environment=row[0],reasons=reasons))
+            gap=dict(number=i+1,environment=row[0],reasons=reasons)
+            ids=trial_items(task,row[0])
+            if row[0] in runs:
+                ids=[standards.index(runs[row[0]]["standard"])+1]
+            blocked.update(ids or range(1,len(standards)+1))
+            coverage=task.get("trialCoverage",{}).get(row[0])
+            if coverage:
+                gap["remaining"]=coverage["remaining"]
+            elif len(ids)==1 and row[1]=="未验证" and status in ("暂无现场截图","暂无文件回执"):
+                planned[i+1]=ids[0]
+            issues.append(gap)
+        elif row[1]=="通过" and row[0] in runs:
+            passed_by_item.setdefault(standards.index(runs[row[0]]["standard"])+1,[]).append(i+1)
+    # An explicit failure or pending choice cannot be hidden by changing its category.
+    for item in results:
+        if item["state"] not in ("未达标","待取舍") and not item.get("unresolved"):
+            continue
+        blocked.update([item["check"]] if item["check"] else range(1,len(standards)+1))
+        gap=next((g for g in issues if g["number"]==item["trial"]),None)
+        if gap is None:
+            gap=dict(number=item["trial"],environment=task["trials"][item["trial"]-1][0] if item["trial"] else "原实测已变化",reasons=[])
+            issues.append(gap)
+        gap["reasons"].append(item["state"]+" · "+item["title"])
     ready=bool(formal_trials(task)) and not issues
-    return dict(ready=ready,conclusion="所列实测通过且材料齐全，业务验收仍需单独确认" if ready else
+    result=dict(ready=ready,conclusion="所列实测通过且材料齐全，业务验收仍需单独确认" if ready else
                 "实机验收未完成" if formal_trials(task) else "尚无实测记录",gaps=issues,proofs=proofs)
+    reusable={str(i):passed_by_item[n] for i,n in planned.items() if n in passed_by_item}
+    if reusable:
+        result["reuse"]=reusable
+    if (task.get("state") in ("进行中","待复验","待验收") and not task.get("bin")
+            and not task["review"]["openDecisions"] and not task.get("completionStale")):
+        available=[i for i in sorted(passed_by_item.keys()-blocked)
+                   if all(step[0] for step in task["steps"][i-1])]
+        if available and (not ready or task["state"]!="待验收"):
+            result["reviewableItems"]=available
+    if task.get("trialHistory"):
+        result["trialHistory"]={str(i):task["trialHistory"][r[0]]["status"]
+                                for i,r in enumerate(task["trials"],1) if r[0] in task["trialHistory"]}
+        if ready:
+            result["conclusion"]="本次范围实测通过，历史记录保留，业务验收仍需单独确认"
+    if task.get("conditions"):
+        result["trialConditions"]=condition_view(task,statuses)
+        if ready and result["trialConditions"]:
+            result["conclusion"]="实测含有条件通过，保留暂缓范围，业务验收仍需单独确认"
+    if ready:
+        # One acceptance item can have several runs. Count distinct bindings only.
+        covered=len({p["item"] for p in proofs})
+        result["conclusion"]+=f"。本轮凭据关联 {covered}/{len(standards)} 个验收主项，按原目标核对实际受益范围和例外，不据此认定整体达标"
+    return result
 
 
 def validate_trial_changes(f,docs,task,trials,cards,ledger):
-    statuses=trial_status(f,docs,dict(task,trials=trials),ledger=ledger)
+    statuses=trial_status(f,docs,dict(task,trials=trials,cards=cards),ledger=ledger)
     for i,(row,status) in enumerate(zip(trials,statuses,strict=True)):
         if row in task["trials"]:
             continue
@@ -2202,45 +3145,87 @@ def validate_trial_changes(f,docs,task,trials,cards,ledger):
         last=next((r for r in reversed(ledger.get(task["id"],[])) if r["environment"]==row[0]),None)
         if last and last.get("bound")==row:
             f.require(last["trial"] in task["trials"],prefix+"不能复用此前实测结果，请重新取证")
-        if status=="已留现场截图":
+        if status in PROOFS:
+            continue
+        if any(row[:3]==old[:3] for old in task["trials"]) and not (last and last.get("bound")==row):
+            f.require(row[1]!="通过",prefix+"仅补引用用 trialRefs，不能用旧回执重新报通过")
+        if row[0].startswith("[非页面] "):
+            f.require(row[1]!="通过" and re.search(r"缺证：\s*\S",row[3]),
+                      prefix+status+"，本轮文件未核齐，不能报通过。其他结果可注明「缺证：具体原因」")
             continue
         f.require(row[1]!="通过",prefix+status+"，不能报通过。用 delivery trial 取证并在依据中附本轮回执")
         f.require(status=="脚本失败，已留现场截图" or re.search(r"缺图：\s*\S",row[3]),
-                  prefix+status+"，请附本轮回执，无法安全留图时在依据写「缺图：具体原因」")
+                  prefix+status+"，仅补引用用 trialRefs。新结果请附本轮回执，无法安全留图时在依据写「缺图：具体原因」")
 
 
-def run_trial(f,root,args):
-    import base64
-    import subprocess
-    import tempfile
-    import secrets
+def checkout_stamp(f, checkout):
+    return dict(tree=f.data_key(checkout), head=f.git(checkout, "rev-parse", "--verify", "HEAD"),
+                branch=f.public(f.git(checkout, "branch", "--show-current")),
+                dirty=bool(f.git(checkout, "status", "--porcelain", "--untracked-files=no")))
+
+
+def browser_script(f,args,checkout):
     from urllib.parse import urlsplit
     interactive=len(args)>=6 and args[5]=="interactive"
     f.require(len(args) in ((7,8) if interactive else (6,7)),
               "用法 delivery trial Rxx 主项序号 实测序号 业务站点 结果区域CSS (脚本路径 | interactive 依赖目录) [额外遮罩CSS]")
     rid,item,number,origin,selector,script,*masks=args
-    docs=root/".delivery"
     site=urlsplit(origin)
     f.require(site.scheme in ("http","https") and site.hostname and not site.username and not site.password
               and origin==site.scheme+"://"+site.netloc,"只允许明确的业务站点，不含路径或身份信息")
     f.require(selector.strip() and selector.strip().lower() not in ("body","html","*") and len(selector)<=500,"请限定业务结果区域")
-    f.require(re.fullmatch("R[0-9]+",rid) and item.isdecimal() and number.isdecimal(),"请核对需求和序号")
     if interactive:
-        folder=Path(masks.pop(0)).resolve()
+        folder=(checkout / masks.pop(0)).resolve()
         f.require(folder.is_dir(),"请选择已安装 Playwright 的本机项目目录")
         path=folder/"delivery-interactive.cjs"
     else:
-        path=Path(script).resolve()
+        path=(checkout / script).resolve()
         f.require(path.is_file() and path.suffix in (".js",".cjs",".mjs"),"请提供已核对的本机 Playwright 脚本")
+    return path,origin,selector,interactive,masks
+
+
+def run_trial(f,root,args,*,checkout=None):
+    checkout = checkout or root
+    import base64
+    import subprocess
+    import tempfile
+    import secrets
+    file_mode=len(args)==5 and args[3]=="file"
+    if file_mode:
+        name=args[4]
+        path=trial_file(f,checkout/".delivery",name)
+    else:
+        path,origin,selector,interactive,masks=browser_script(f,args,checkout)
+    rid,item,number=args[:3]
+    docs=root/".delivery"
+    f.require(re.fullmatch("R[0-9]+",rid) and item.isdecimal() and number.isdecimal(),"请核对需求和序号")
     with f.lock(f.state(root)):
         task=requirements(docs,active_only=True,selected=rid).get(rid)
         f.require(task and 1<=int(item)<=len(task["checks"]) and 1<=int(number)<=len(task["trials"]),"请先核对现行验收项和实测范围")
         row=task["trials"][int(number)-1]
         standards=[title.partition(GOAL)[0] for _,title in task["checks"]]
         standard=standards[int(item)-1]
-        f.require(standards.count(standard)==1,"验收项重名，无法确定截图归属")
+        f.require(standards.count(standard)==1,"验收项重名，无法确定证据归属")
         record=dict(run=secrets.token_hex(12),standard=standard,environment=row[0],trial=row,
-                    at=f.now(),images=[],status="实机取证中，尚未完成")
+                    at=f.now(),images=[],checkout=checkout_stamp(f, checkout),status="实机取证中，尚未完成")
+        card=task["cards"].get("trial"+str(int(number)-1))
+        if file_mode:
+            record["card"]=card
+            f.require(row[0].startswith("[非页面] ") and card and row[0] not in task["research"],
+                      "仅已单列的 [非页面] 实测可用文件回执，浏览器范围须保留现场图")
+            checksum = trial_digest(f, path)
+            if checkout != root:
+                # A detached worktree may disappear before review. Keep the exact bytes.
+                content = path.read_bytes()
+                f.require(f.digest(content) == checksum, "取证期间文件已变化")
+                record["source"] = name
+                name = f".delivery/evidence/files/{rid}/{record['run']}.bin"
+                copy = trial_file(f, docs, name)
+                copy.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                with copy.open("xb") as out:
+                    out.write(content)
+                copy.chmod(0o600)
+            record.update(file=name,sha256=checksum,status="已留文件，待核对本轮结果")
         def save():
             runs=stored(docs,"trial-runs.json")
             entries=runs.setdefault(rid,[])
@@ -2252,6 +3237,10 @@ def run_trial(f,root,args):
                 entries.append(record)
             f.atomic(docs/"state/trial-runs.json",f.encode(runs)+"\n")
         save()
+        if file_mode:
+            return dict(id=rid,item=int(item),trial=int(number),file=name,sha256=record["sha256"],
+                        receipt="[实机 "+record["run"]+"]",status=record["status"],
+                        next="按实际版本、操作与结果登记，摘要只校验文件完整性。")
     folder=f.private_dir(root,"tmp")
     folder.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=folder) as tmp:
@@ -2259,36 +3248,53 @@ def run_trial(f,root,args):
         loader=target/"observe.cjs"
         config=dict(script=str(path),origin=origin,selector=selector,mask=masks[0] if masks else "[data-private]")
         loader.write_text("const {script,origin,selector,mask}="+json.dumps(config)+";\n"+TRIAL_JS)
-        record["status"]="取证中断，缺现场截图"
+        record["status"]="取证工具未就绪，业务结果未判定"
         try:
             command=(["node","-e","require(process.argv[1]).interactive()",str(loader)] if interactive
                      else ["node","--require",str(loader),str(path)])
-            proc=subprocess.run(command,cwd=root)
+            try:
+                proc=subprocess.run(command,cwd=checkout)
+            except OSError as exc:
+                raise ValueError(record["status"]+"。请检查 Node 能否启动") from exc
             with f.lock(f.state(root)):
                 current=requirements(docs,active_only=True,selected=rid).get(rid)
-                f.require(current and row in current["trials"],"实测范围已变更，未关联截图")
-                f.require((target/"ready").is_file(),"截图工具未就绪")
-                for image in sorted(target.glob("*.png"),key=lambda p:p.stat().st_mtime_ns):
+                if f.authority(checkout) != root or checkout_stamp(f, checkout)["head"] != record["checkout"]["head"]:
+                    record["status"]="取证期间工作树或提交已变化，未关联截图"
+                    raise ValueError(record["status"])
+                if not current or row not in current["trials"]:
+                    record["status"]="实测范围已变更，未关联截图"
+                    raise ValueError(record["status"])
+                ready=(target/"ready").is_file()
+                if ready:
+                    record["status"]="取证工具保存中断，业务结果未判定"
+                images=sorted(target.glob("*.png"),key=lambda p:p.stat().st_mtime_ns) if ready else []
+                for image in images:
                     f.require(image.resolve()==image and image.stat().st_size<=12*1024*1024,"无效截图")
                     receipt=capture(f,root,rid,dict(standard=standard,environment=row[0],
                          action="实机操作 · "+row[0][:140],failed=proc.returncode!=0,
-                         png=base64.b64encode(image.read_bytes()).decode()),run=record["run"])
+                         png=base64.b64encode(image.read_bytes()).decode()),run=record["run"],checkout=checkout)
                     record["images"].append(receipt["key"])
-                if record["images"]:
+                if not ready:
+                    record["status"]="取证工具未就绪，检查 Node 和 Playwright 依赖，业务结果未判定"
+                elif (target/"capture-error").exists() and not record["images"]:
+                    record["status"]="取证工具截图异常，业务结果待核对"
+                elif record["images"]:
                     record["status"]="脚本失败，已留现场截图" if proc.returncode else "已留现场截图"
                 else:
-                    record["status"]="缺现场截图，请核对结果区域与脚本"
+                    record["status"]=("脚本异常，未留图，业务结果待核对" if proc.returncode else
+                                      "取证缺图，脚本正常结束，请核对结果区域与关闭时机")
         finally:
             with f.lock(f.state(root)):
                 save()
-    result=dict(id=rid,item=int(item),trial=int(number),environment=row[0],images=len(record["images"]),status=record["status"],
+    result=dict(id=rid,item=int(item),trial=int(number),run=record["run"],environment=row[0],images=len(record["images"]),status=record["status"],
                 next="本轮尚未登记结果。重读 revision，按实际结果更新实测和模板，再运行 delivery finish "+rid)
     result["finish"]=trial_finish(f,docs,current)
     if record["images"]:
         result["receipt"]="[实机 "+record["run"]+"]"
     if proc.returncode or not record["images"]:
+        result["next"]="先核对取证状态与实际断言，不据工具或脚本异常判业务失败。保留已取得的证据。"
         print(f.encode(result),flush=True)
-        raise ValueError("实机取证未通过 · "+record["status"])
+        raise ValueError("取证未完成 · "+record["status"])
     return result
 
 
@@ -2301,7 +3307,7 @@ def screenshot_bytes(f, docs, rid, key):
     return body
 
 
-def capture(f, root, rid, request=None, *, run=None):
+def capture(f, root, rid, request=None, *, run=None, checkout=None):
     import base64
     import zlib
     docs=root/".delivery"
@@ -2313,11 +3319,11 @@ def capture(f, root, rid, request=None, *, run=None):
         helper=f.private_dir(root,"tmp")/("capture-"+rid+"-"+f.digest(code.encode())[:12]+".cjs")
         f.require(helper.resolve()==helper,"截图工具路径无效")
         f.atomic(helper,code)
-        return dict(helper=str(helper.relative_to(root)),items=standards)
+        return dict(helper=str(helper if checkout and checkout != root else helper.relative_to(root)),items=standards)
     f.require(isinstance(request,dict) and type(request.get("failed")) is bool,"缺少操作结果")
     standard=request["standard"]
     f.require(standards.count(standard)==1,"验收标准已变更或重名，请重新核对")
-    meta=dict(standard=standard,failed=request["failed"],at=f.now())
+    meta=dict(standard=standard,failed=request["failed"],at=f.now(),checkout=checkout_stamp(f, checkout or root))
     if run:
         meta["run"]=run
     for name in ("action","environment"):
@@ -2359,14 +3365,17 @@ def capture(f, root, rid, request=None, *, run=None):
 def editor_view(f, root):
     rev = managed_revision(f, root)
     model = personal_model(f, root)
-    config = f.read(root / f.CONFIG)
+    config = f.read(f.config_path(root))
     model.update(revision=rev, project=f.public(config["project"]), current=None)
+    sources = agent_sources(f, root)
+    if sources:
+        model["agent"] = agent_view(f, root, sources)
+        model["agent"]["pendingEvidence"] = clean_personal(f, evidence_candidates(
+            f, root, {t["id"] for t in model["tasks"] if not separated(t)}))
     screens = stored(root/".delivery","screens.json")
     evolution = stored(root/".delivery","evolution.json")
     for task in model["tasks"]:
         if not separated(task):
-            if task["trials"]:
-                task["finish"]=clean_personal(f,trial_finish(f,root/".delivery",task))
             task["lint"]=clean_personal(f,lint_task(f,root/".delivery",task))
         task["screens"] = clean_personal(f, screens.get(task["id"],[]))
         task["timeline"] = clean_personal(f, evolution.get(task["id"], []))
@@ -2427,7 +3436,7 @@ def recover_edit(f, root):
     journal.unlink()
 
 
-def commit_edit(f, root, rid, new, changes, request):
+def commit_edit(f, root, rid, new, changes, request, checkout=None):
     docs = root / ".delivery"
     folder = docs / "requirements" / rid
     files = {}
@@ -2445,7 +3454,7 @@ def commit_edit(f, root, rid, new, changes, request):
     for holder in claims.values():
         f.require(holder.get("area") and holder.get("task"), "认领记录不完整")
         covered = [any(p == a or p.startswith(a + "/") for a in holder["area"]) for p in paths]
-        owns = bool(supplied and supplied == holder["token"] and holder["tree"] == f.data_key(root))
+        owns = bool(supplied and supplied == holder["token"] and holder["tree"] == f.data_key(checkout or root))
         if holder["task"] == rid or any(covered) or owns:
             f.require(owns and all(covered), "写入范围已被认领，请核对持有人和实际文件范围")
             matched = True
@@ -2537,7 +3546,7 @@ def resume_view(f, root, rid, link=False, expected_key=None):
         summary["development"]=dict(task["development"],scope="已开发完成，子项含后续验证，不是开发完成率")
     project_trials(f,docs,task,summary)
     if task["trials"]:
-        summary["trialEntry"]="浏览器先用 delivery trial，交互进程用 interactive 依赖目录，结束核对 delivery finish 与 trialEvidence"
+        summary["trialEntry"]=TRIAL_ENTRY + ("。trialHistory 仅追溯，不重测、不重问。" if summary.get("trialHistory") else "")
     if task["dependencies"]:
         summary["dependencies"]=task["dependencies"]
     summary["total"] = len(task["checks"])
@@ -2545,6 +3554,9 @@ def resume_view(f, root, rid, link=False, expected_key=None):
     if task["pendingNote"]:
         summary["pendingNote"]=task["pendingNote"]
         summary["pendingScope"]="pending 只统计编号决策，另有待核对原文，未视为已有结论"
+    if (any(row[1]=="阻塞" for row in task["phases"]) and not task.get("signoff")
+            and f.read(f.config_path(root))["framework"] == "Agent Foundry"):
+        summary["remainingReview"] = agent_notice(task) + AGENT_REMAINING
     summary["details"] = "摘要不含完整约束与证据。需要时用 delivery next --id " + rid
     summary["decisions"] = []
     for item in task["decisions"]:
@@ -2556,6 +3568,24 @@ def resume_view(f, root, rid, link=False, expected_key=None):
         if item["answer"]:
             view={k:item[k] for k in ("key","question","answer")}
         summary["decisions"].append(view)
+    if agent_sources(f, root):
+        context = {"agentReview": AGENT_REVIEW}
+        peers = {other for row in stored(docs, "threads.json")
+                 if not row.get("archived") and rid in row["tasks"]
+                 for other in row["tasks"] if other != rid}
+        if peers:
+            active = set(re.findall(r"^\| (R[0-9]+) \|", personal_text(docs / "CHECKLIST.md"), re.M))
+            if peers & active:
+                context["同会话需求（核对范围后复用，不继承授权）"] = sorted(peers & active)
+        names = evidence_candidates(f, root, [rid]).get(rid)
+        if names:
+            context["未引用或更新的证据待核"] = names
+            context["取证"] = "先核原件和中断状态，已有结果只补引用，不自动重跑或认定通过。"
+        recent = stored(docs, "evolution.json").get(rid, [])
+        review = next((e for e in reversed(recent) if e.get("review")), None)
+        if review:
+            context["上次范围记录（仅追溯）"] = [review["at"], review["review"]]
+        summary = {**context, **summary}
     data = clean_personal(f, {"active": {rid:summary}})
     if not link:
         return data
@@ -2589,14 +3619,21 @@ def link_current_thread(f, root, changes, thread, rid, title, *, resume=False):
     changes[path] = f.encode(records) + "\n"
 
 
-def edit_requirement(f, root, request, *, thread=None, dashboard=False):
+def edit_requirement(f, root, request, *, thread=None, dashboard=False, checkout=None):
     """Called under the project lock. Never accept a file path or evidence from clients."""
     docs = root / ".delivery"
     f.check_layout(root)
-    f.require(f.personal(root) and f.read(root / f.CONFIG)["framework"] == "Delivery Foundry"
+    f.require(f.personal(root) and framework_matches(f, root)
               and f.authority(root) == root, "项目绑定已变化")
     revision = request["revision"]
-    if managed_revision(f, root) != revision:
+    scoped = checkout is not None and request["op"] == "update" and str(revision).startswith("req-")
+    if scoped:
+        # Rebase only unrelated activity, under the same lock as the final full-project check.
+        baseline = managed_revision(f, root)
+        if managed_revision(f, root, request["id"]) != revision:
+            raise StaleEdit("本需求已被其他会话修改，请重读核对后再保存")
+        request = dict(request, revision=baseline)
+    elif managed_revision(f, root) != revision:
         raise StaleEdit("文件已被其他会话修改，请先复制草稿并重新载入")
     tasks = requirements(docs)
     op = request["op"]
@@ -2632,6 +3669,9 @@ def edit_requirement(f, root, request, *, thread=None, dashboard=False):
     if not new:
         head, rest = personal_text(check).split("## 验收项\n", 1)
         original_head = head
+        prior_trade = task.get("tradeoff",{})
+        if prior_trade.get("status") in TRADE_CHOICES and "context" not in prior_trade:
+            legacy_context = decision_context(task,[])
         original_rows = [[c[1], [row[1] for row in g]] for c,g in zip(task["checks"], task["steps"])]
         old_scope, history = rest.split("## 证据与决定\n", 1)
     if op == "priority":
@@ -2658,10 +3698,20 @@ def edit_requirement(f, root, request, *, thread=None, dashboard=False):
             else:
                 head = head.rstrip() + "\n" + line + "\n\n"
     notes={x["standard"]:dict(at=x["at"],message=x["message"]) for x in task.get("feedback",[])}
+    if op=="toggle" and request.get("checked") is True and task["trials"]:
+        op="accept"
     if op in ("feedback","signoff","accept"):
-        f.require(dashboard and task["state"]=="待验收","请从工作台按当前待验收范围操作")
-        if op!="feedback":
+        f.require(dashboard,"请从工作台按当前待验收范围操作")
+        if op=="signoff":
+            f.require(task["state"]=="待验收","整体签收须先满足全部条件")
             require_reviewable(f,docs,task)
+        elif task["state"]=="待验收" and (not task["trials"] or trial_finish(f,docs,task)["ready"]):
+            if op=="accept":
+                require_reviewable(f,docs,task)
+        else:
+            index=request.get("index")
+            f.require(type(index) is int and index+1 in trial_finish(f,docs,task).get("reviewableItems",[]),
+                      "本项尚未达到逐项验收条件，请核对实测和开发缺口")
     checks = task["checks"]
     groups = task.setdefault("steps", [[] for _ in checks])
     changes = {}
@@ -2767,6 +3817,42 @@ def edit_requirement(f, root, request, *, thread=None, dashboard=False):
                 if trials != task["trials"]:
                     head = re.sub(r"^实机验收：.*\n", "", head, flags=re.M)
                     head = head.rstrip()+"\n实机验收："+json.dumps(trials,ensure_ascii=False)+"\n\n"
+            if "defer" in request:
+                f.require(not dashboard and task["state"] in TRADE_STATES and
+                          set(request)<={"op","id","revision","token","defer","scopeReview","next"},
+                          "暂缓仅按会话明确决定登记，请先保存实际结果")
+                head=defer_trials(f,docs,head,task,request["defer"],value)
+                if task["state"] in ("进行中","待复验") and (task.get("completion") or
+                        task["phases"] and all(p[1]=="已完成" for p in task["phases"])):
+                    if trial_finish(f,docs,task)["ready"]:
+                        head=re.sub("^状态：.*$","状态：待验收",head,flags=re.M)
+            if "resultAck" in request:
+                index=request["resultAck"]
+                f.require(dashboard and task["state"] in TRADE_STATES and not task.get("signoff")
+                          and set(request)=={"op","id","revision","resultAck"}
+                          and type(index) is int and 0<=index<len(task.get("_results",[])),
+                          "请从当前工作台逐条核对")
+                projected={}
+                project_results(f,docs,task,projected,trial_status(f,docs,task))
+                item=projected["results"][index]
+                f.require(item["kind"]=="核心业务" and item["state"]=="已验证",
+                          "仅能确认依据有效的核心业务分项")
+                rows=task["_results"]
+                if rows[index].pop("confirmed",None) is None:
+                    rows[index]["confirmed"]=f.now()
+                head=re.sub("^分项结果：.*$",lambda m:"分项结果："+json.dumps(rows,ensure_ascii=False),head,flags=re.M)
+            if "results" in request:
+                f.require(not dashboard and not task.get("signoff") and
+                          set(request)<={"op","id","revision","token","results","scopeReview","next","risk"},
+                          "请按当前实测单独整理分项，保留签收和原件")
+                head=split_results(f,docs,task,head,request["results"],value)
+            if "trialEnvironments" in request:
+                f.require(not set(request) & {"trials","research","reframe"},
+                          "实测范围和用途请先单独保存，再按新序号分组")
+                head=group_trials(f, head, task, request["trialEnvironments"], value)
+            if "trialRefs" in request:
+                f.require(not set(request)&{"reframe","research"}, "请先核定范围，再补充引用")
+                head=append_trial_refs(f,head,request,task,value)
             if "phases" in request:
                 phases = validate_phases(request["phases"])
                 for row in phases:
@@ -2848,23 +3934,36 @@ def edit_requirement(f, root, request, *, thread=None, dashboard=False):
                     head=head.rstrip()+"\n调研依据："+json.dumps(research,ensure_ascii=False)+"\n\n"
             f.require(set(research)<={r[0] for r in trials},"请保留原调研记录")
             ledger=stored(docs,"trial-runs.json")
+            if "trialTargets" in request:
+                head = annotate_targets(f, head, ledger.get(rid, []), request["trialTargets"], value)
+            bound_runs={}
             if "trials" in request:
-                for row in trials:
+                for i,row in enumerate(trials):
                     last=next((r for r in reversed(ledger.get(rid,[])) if r["environment"]==row[0]),None)
-                    if (row not in task["trials"] and last and last["trial"] in task["trials"] and last["images"] and "bound" not in last and
+                    if (row not in task["trials"] and last and last["trial"] in task["trials"] and (last["images"] or last.get("file")) and "bound" not in last and
                             "[实机 "+last["run"]+"]" in row[3]):
                         last["bound"]=row
-                        changes[docs/"state/trial-runs.json"]=f.encode(ledger)+"\n"
+                        bound_runs[i]=last
             if plan and ("phases" in request or "trials" in request) and task["state"] in ("进行中","待复验","待验收","待开发","待确认"):
                 state = "进行中"
                 if all(x[1]=="已完成" for x in plan):
                     proof=trial_status(f,docs,dict(task,trials=trials,checks=checks),ledger=ledger)
-                    complete=formal_ready(trials,proof,research)
+                    complete=formal_ready(trials,proof,research.keys() | task.get("trialHistory",{}).keys(),task.get("conditions"))
                     state = "待验收" if complete else "待复验"
                 if any(x[1] in ("进行中","已完成","待复验","阻塞") for x in plan):
                     head = re.sub("^状态：.*$", "状态："+state, head, flags=re.M)
             if "next" in request:
                 head = re.sub("^下一步：.*$", lambda _: "下一步：" + value("next"), head, flags=re.M)
+        elif op == "stageDecision":
+            trade = task.get("tradeoff", {})
+            f.require(dashboard and trade.get("status")=="待负责人决定"
+                      and request.get("choice") in TRADE_CHOICES
+                      and set(request)=={"op","id","revision","choice"},
+                      "仅负责人可在工作台确认当前交付建议")
+            trade = dict(trade,status=request["choice"],decidedAt=f.now(),
+                         context=decision_context(task,trade.get("items",[])))
+            head = trade_record(head,trade)
+            history += "\n- "+trade["decidedAt"]+" 负责人交付决定 · "+trade["status"]+" · "+trade["scope"]+" · 未改变原验收标准\n"
         elif op == "add":
             groups.append([])
             checks.append([False, value("text")])
@@ -2935,7 +4034,7 @@ def edit_requirement(f, root, request, *, thread=None, dashboard=False):
         head = re.sub(r"^管理记录：.*\n", "", head, flags=re.M)
         if meta:
             head += "管理记录：" + json.dumps(meta, ensure_ascii=False) + "\n"
-        scope = old_scope if op in ("edit", "archive", "delete", "restore", "note", "decide", "reopen") else render_checks(checks, groups)
+        scope = old_scope if op in ("stageDecision", "edit", "archive", "delete", "restore", "note", "decide", "reopen") else render_checks(checks, groups)
     if not new and (task["cards"] or task["orphanCards"] or "cards" in request):
         final,_=parse_checks(scope,rid)
         invalid={(kind,row[0]) for kind in ("phase","trial") for row in task[kind+"s"]
@@ -2947,6 +4046,29 @@ def edit_requirement(f, root, request, *, thread=None, dashboard=False):
         final,_=parse_checks(scope,rid)
         cards=read_cards(head,card_refs(final,plan,trials),[])
         validate_trial_changes(f,docs,dict(task,checks=final),trials,cards,ledger)
+        if bound_runs:
+            for i,run in bound_runs.items():
+                run.setdefault("card",cards["trial"+str(i)])
+            changes[docs/"state/trial-runs.json"]=f.encode(ledger)+"\n"
+    if op=="update" and "trialScope" in request:
+        f.require(not dashboard and task["state"] in TRADE_STATES and
+                  set(request)<={"op","id","revision","trialScope","scopeReview","next","risk","validation","outcome",
+                                 "trials","cards","trialTargets","trialRefs"},
+                  "请按现行验收范围核对实测沿革，不同时改动标准")
+        current = dict(task,trials=trials,cards=read_cards(head,card_refs(checks,plan,trials),[]))
+        head=record_scope(f,docs,head,current,request["trialScope"],value,ledger)
+        for row in trials:
+            if row[0] in current.get("trialHistory",{}) or row[0] in current.get("trialCoverage",{}):
+                f.require(row in task["trials"],"不能将刚改变的结果直接转为历史")
+        for key in ("trialHistory","trialCoverage"):
+            task[key]=current.get(key,{})
+        if "resolvedProposal" in request["trialScope"]:
+            history += "\n- "+f.now()+" 已按会话决定核对原建议范围，未代签收 · "+task["tradeoff"]["scope"]+"\n"
+        if task["state"] in ("进行中","待复验","待验收") and (task.get("completion") or
+                plan and all(p[1]=="已完成" for p in plan)):
+            proof=trial_status(f,docs,current,ledger=ledger)
+            state="待验收" if formal_ready(trials,proof,past_trials(current),current.get("conditions")) else "待复验"
+            head=re.sub("^状态：.*$","状态："+state,head,flags=re.M)
     if (op=="edit" and request.get("state") in ("进行中","待开发","待确认")) or (op=="update" and request.get("phases")):
         head=re.sub(r"^开发完成依据：.*\n","",head,flags=re.M)
     if "completion" in request:
@@ -2963,12 +4085,12 @@ def edit_requirement(f, root, request, *, thread=None, dashboard=False):
             token=review_basis(changes.get(spec,task["spec"]),final_checks)
             head=head.rstrip()+"\n开发完成依据："+token+" "+basis+"\n\n"
             proof=trial_status(f,docs,dict(task,trials=trials,checks=final_checks),ledger=ledger)
-            state="待验收" if formal_ready(trials,proof,research) else "待复验"
+            state="待验收" if formal_ready(trials,proof,research.keys() | task.get("trialHistory",{}).keys(),task.get("conditions")) else "待复验"
         head=re.sub("^状态：.*$","状态："+state,head,flags=re.M)
     elif (op=="update" and task.get("completion") and not plan and "trials" in request
           and task["state"] in ("待复验","待验收") and review_basis(changes.get(spec,task["spec"]),parse_checks(scope,rid)[0])==review_basis(task["spec"],task["checks"])):
         proof=trial_status(f,docs,dict(task,trials=trials,checks=parse_checks(scope,rid)[0]),ledger=ledger)
-        state="待验收" if formal_ready(trials,proof,research) else "待复验"
+        state="待验收" if formal_ready(trials,proof,research.keys() | task.get("trialHistory",{}).keys(),task.get("conditions")) else "待复验"
         head=re.sub("^状态：.*$","状态："+state,head,flags=re.M)
     if not new and (op == "reopen" or "decisionReview" in request):
         head = re.sub(r"^决策核对：.*\n", "", head, flags=re.M)
@@ -2986,7 +4108,7 @@ def edit_requirement(f, root, request, *, thread=None, dashboard=False):
         head = head.rstrip() + "\n决策核对：" + key + " " + value("summary",source=receipt) + "\n\n"
     if not new and op!="signoff" and re.search("^验收回执：",head,re.M):
         signed=task.get("signoff")
-        reset=review_reset(request.get("phases",task["phases"]),request.get("trials",task["trials"]),task["research"])
+        reset=review_reset(request.get("phases",task["phases"]),request.get("trials",task["trials"]),past_trials(task),task.get("conditions"))
         if (not signed or reset or field(head,"状态")!=signed["target"] or
                 not all(x[0] for x in checks) or
                 review_basis(changes.get(spec,task["spec"]),checks)!=signed["basis"]):
@@ -2995,6 +4117,36 @@ def edit_requirement(f, root, request, *, thread=None, dashboard=False):
                 head=re.sub("^状态：.*$","状态："+(reset or "待复验"),head,flags=re.M)
                 if field(head,"下一步")==field(original_head,"下一步"):
                     head=re.sub("^下一步：.*$","下一步：验收依据有变化，请重新核对。",head,flags=re.M)
+    # Upgrade a still-matching legacy decision on the next real edit, never on read.
+    if (not new and prior_trade.get("status") in TRADE_CHOICES
+            and not prior_trade.get("review") and "context" not in prior_trade
+            and (head!=original_head or scope!=old_scope or spec in changes)):
+        head = trade_record(head,dict(prior_trade,context=legacy_context))
+    if op=="update" and "tradeoff" in request:
+        proposal = request["tradeoff"]
+        f.require(isinstance(proposal, dict) and set(proposal)-{"items"}==set(TRADE_FIELDS)
+                  and field(head,"状态") in TRADE_STATES
+                  and not {"reframe","groups","goals","supplement","decisions","decisionReview"} & request.keys(),
+                  "请按现行范围说明阶段成果、依据、验证代价、风险和剩余安排")
+        fields = {k:value(k,source=proposal) for k in TRADE_FIELDS}
+        if "items" in proposal:
+            items = proposal["items"]
+            f.require(isinstance(items,list) and items and all(type(i) is int and 1<=i<=len(checks) for i in items)
+                      and len(set(items))==len(items),"请核对取舍关联的主验收编号，从 1 起且不重复")
+            fields["items"] = sorted(items)
+        stamp = trade_basis(changes.get(spec,task["spec"]),head,scope,ledger.get(rid,[]))
+        old = task.get("tradeoff",{})
+        same = all(old.get(k)==fields.get(k) for k in (*TRADE_FIELDS,"items"))
+        risk_changed = "risk" in request and value("risk") != task["owner"].get("risk")
+        decided = old.get("status") in TRADE_CHOICES
+        if decided and not same:
+            f.require(old.get("review") or risk_changed,"负责人已决定，须有新的风险或范围变化才重新提出取舍")
+        if not same or (not decided and old.get("basis") != stamp):
+            trade = dict(fields,basis=stamp,status="待负责人决定",proposedAt=f.now())
+            head = trade_record(head,trade)
+            history += "\n- "+trade["proposedAt"]+" 阶段交付建议 · "+fields["scope"]+" · 待负责人决定\n"
+    if op=="update" and ("trials" in request or task.get("summaryReview")):
+        head = review_summary(head, task, request, trials, research)
     changes[check] = head + "## 验收项\n" + scope + "## 证据与决定\n" + history
     unchanged = op == "update" and spec not in changes and changes[check] == personal_text(check)
     if unchanged and "reframe" not in request:
@@ -3011,7 +4163,8 @@ def edit_requirement(f, root, request, *, thread=None, dashboard=False):
         reshape = op == "update" and "reframe" in request
         if not reshape and task["boundaries"]:
             f.require(limits == task["boundaries"], "已有范围须通过有依据的 reframe 调整")
-        if (task["boundaries"].get("excluded") or limits.get("excluded")) and (
+        refs_only=op=="update" and set(request)<={"op","id","revision","trialRefs","trialTargets","resultAck","results"}
+        if not refs_only and (task["boundaries"].get("excluded") or limits.get("excluded")) and (
                 reshape or current != task["spec"] or rows != original_rows or op == "recover"
                 or (op in ("update","edit") and head != original_head)):
             f.require(request.get("scopeReview"), "请逐项核对明确排除内容并说明核对结果")
@@ -3050,16 +4203,46 @@ def edit_requirement(f, root, request, *, thread=None, dashboard=False):
                 event["retired"] = sorted(retired)
             event["summary"] = ({"feedback":"负责人提出整改","accept":"负责人确认验收项","signoff":"业务验收确认"}[op] if op in ("feedback","accept","signoff") else "开发完成登记" if request.get("completion") else "恢复开发" if "completion" in request else "建议更新 · "+ "、".join(x["key"] for x in request["recommendations"]) if op=="update" and request.get("recommendations") else
                                 "调研用途登记" if "research" in request else "补记明确排除项" if unchanged else "主验收 %d → %d" % (len(original_rows),len(rows)) if reshape else
-                                "实机验收更新" if "trials" in request else "开发阶段更新" if "phases" in request else "清单更新" if scope!=old_scope else
+                                "分项确认变更" if "resultAck" in request else "整理分项结果" if "results" in request else "核对本次实测范围" if "trialScope" in request else "负责人暂缓实测条件" if "defer" in request else "实机验收更新" if "trials" in request else "补充被测版本" if "trialTargets" in request else "补充实测引用" if "trialRefs" in request else "实测环境分组" if "trialEnvironments" in request else "开发阶段更新" if "phases" in request else "清单更新" if scope!=old_scope else
                                 "需求说明更新" if spec in changes else "模板说明更新" if "cards" in request else "摘要更新")
             if current != task["spec"]:
                 event["spec"] = task["spec"]
+            if op=="stageDecision":
+                event["summary"]="负责人决定 · "+trade["status"]
+            elif "tradeoff" in request:
+                event["summary"]="核对阶段交付建议"
             journal.setdefault(rid,[]).append(event)
             changes[docs/"state/evolution.json"] = f.encode(journal)+"\n"
     stage_index(docs, changes, rid, task, op)
-    record_change(f, docs, changes, rid, task, request)
-    commit_edit(f, root, rid, new, changes, request)
-    return {"id": rid, "revision": managed_revision(f, root)}
+    record_change(f, docs, changes, rid, task, request, checkout)
+    commit_edit(f, root, rid, new, changes, request, checkout=checkout)
+    result = {"id": rid, "revision": managed_revision(f, root, rid if scoped else None)}
+    if op=="update" and "tradeoff" not in request:
+        risk_only = not (request.keys() - {"op","id","revision","token","scopeReview","risk","next"})
+        risk = request.get("risk") if risk_only else None
+        # Only a changed verification summary or transition into completed development.
+        summary = ("validation" in request or "outcome" in request) and (
+            "risk" in request and request["risk"].strip()!=task["owner"].get("risk"))
+        completed = ("phases" in request and plan and all(p[1]=="已完成" for p in plan)
+                     and (not task["phases"] or any(p[1]!="已完成" for p in task["phases"])))
+        # A completed phase plan or a changed blocked summary can still leave independent work.
+        # A field dependency can stay blocked across successive local verification rounds.
+        local_complete = ("phases" in request and plan and all(p[1] in ("已完成","阻塞") for p in plan)
+                          and any(p[1] not in ("已完成","阻塞") for p in task["phases"]))
+        agent_blocked = ((summary or local_complete) and not task.get("tradeoff")
+                         and any(p[1]=="阻塞" for p in plan)
+                         and f.read(f.config_path(root))["framework"]=="Agent Foundry")
+        unresolved = agent_blocked or (completed or (summary and task["state"]=="阻塞")) and any(
+            not step[0] for group in final_groups for step in group)
+        previous={r["title"]:(r["state"],r["note"]) for r in task.get("_results",[])}
+        choice=any(r[3]=="待取舍" and previous.get(r[2])!=(r[3],r[4]) for r in request.get("results",[]))
+        if choice or ((summary or completed or agent_blocked) and not task.get("signoff") and
+                (unresolved or any(row[0] not in past_trials(task) and not trial_passed(row,task.get("conditions"))
+                                   for row in trials))) or (
+                (risk or "trials" in request or "phases" in request)
+                and consider_tradeoff(task,plan,trials,research,risk)):
+            result["considerTradeoff"]=TRADE_ACTION+"。说明解除什么、还卡在哪、能推进到哪一步。"
+    return result
 
 
 def upgrade_index(f, root):
@@ -3146,7 +4329,7 @@ def activation(f, root, action):
         recover_edit(f, root)
         requirements(root / ".delivery")
         router = Path(__file__).resolve()
-        if router.parent.parent.name == "delivery" and router.parent.parent.parent.name == "codex-delivery":
+        if router.parent.parent.name in {"delivery", "agent"} and router.parent.parent.parent.name == "codex-delivery":
             router = router.parents[2] / "flow.py"
         else:
             router = router.with_name("flow.py")
@@ -3267,7 +4450,7 @@ def manage(f, root, args, no_open):
             if not secrets.compare_digest(self.headers.get("X-Delivery-Key", "").encode(), key.encode()):
                 return self.send(403, "请从本机启动入口重新打开")
             try:
-                if not f.personal(root) or f.project_key(root) != identity or f.read(root / f.CONFIG)["framework"] != "Delivery Foundry":
+                if not f.personal(root) or f.project_key(root) != identity or not framework_matches(f, root):
                     return self.send(409, "项目已切换，请停止服务")
                 if post:
                     length = int(self.headers.get("Content-Length", 0))

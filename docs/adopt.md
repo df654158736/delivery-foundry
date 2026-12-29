@@ -1,26 +1,56 @@
-# Adopt an existing project (no automatic migration)
+# 接入已有业务项目
 
-Use `python3 scaffold.py plan /path/to/project` for read-only document candidates. The owning development session must inspect its actual status, rules, current requirements, acceptance and pending edits. Do not run init against the existing worktree.
+在业务仓打开 AI 会话，告诉它框架仓的位置和本次任务。已有需求、验收编号、开发阶段、归档规则和正在进行的修改都要保留。
 
-Copy the following prompt into that session, replacing the framework path:
+> 请按 Delivery Foundry 的 ENTRY.md 接手这个项目。检查已有规则、绑定、Spec、活动清单和未提交修改。先给出当前目标、已验证范围和下一步。已有入口直接使用，缺少入口时先说明需要写入哪些文件。
 
-> Read the framework at <framework>/skills/goal-driven-development/SKILL.md and follow its method for this project's confirmed goal. Use its linked goal-aligned-design and codebase-design only when applicable. If these skills already exist in the project or local installation, reconcile their versions and use the confirmed authority rather than overwriting or registering duplicate names. First read existing AGENTS, Spec, Checklist, current state, evidence and git status. Reuse authoritative files and existing IDs. Ask only missing material product/permission questions; if requirements are already confirmed, do not repeat the interview. At a safe stage boundary propose and implement the smallest non-conflicting adaptation: reference the skill, add living checklist state/recheck/priority/archival semantics, preserve current stage and every acceptance criterion. Keep real state and original evidence current; default to one archive at a requested outgoing handoff, or explicit archive request, unless an alternative timing has been agreed. Reconcile existing hook and archive rules without silently changing a confirmed project policy; never install a second archive trigger. Do not overwrite ongoing changes, restart validated work, alter product scope, increase acceptance budgets or introduce a new gate. Use independent review for the adaptation and prove no business state changed. Optional stage reminders require explicit project opt-in, local review and trust. Resume the existing work immediately. No new Git or deployment authorization.
+## 判断是否已接入
 
-For absent roles, create only the missing file with the agreed owner. Read historical records only when specifically needed. An existing project's current requirements are not extracted or sent to this repository.
+在目标工作树运行 `git rev-parse --path-format=absolute --git-common-dir`，从返回的普通 `.git` 目录定位主工作目录。检查主工作目录中的项目规则和配置。
 
-## 已有项目的本地交付工具
+| 现场情况 | 应做的事 |
+| --- | --- |
+| 已绑定且本机基线可用 | 按[接手入口](../ENTRY.md#接手业务项目)继续，无需绑定 |
+| 克隆了团队仓库，只有团队配置 | 核对配置引用的原件，按下节建立本机基线 |
+| 有个人配置 | 核对工作区标识、索引和需求目录。资料缺失先[恢复](personal.md#换机)，不以团队绑定覆盖 |
+| 没有配置 | 在框架根执行 `python3 -B scaffold.py plan /path/to/project` 只读盘点。确认存储模式后只补缺失文件 |
 
-按[接入指南](../delivery/GUIDE.md)核实项目入口。接入先确认工作区和现有规则，不把项目数据放回框架仓库。工具不改变现有阶段、审批和归档时机。按项目分别执行接手指令与空白会话“继续开发”两种验证，核实首个实际方案选择而非仅检查输出是否包含目标。
+## 共享文档模式
 
-## 绑定前检查
+使用团队已有的 `.delivery/project.json`。需要建立映射时，按下面的示例替换项目名称、范围、规则、路径和锚点。锚点必须能在活动清单中唯一定位。项目自有的约束、状态和下一步以原件为准。
 
-先决定资料归属。共享文档沿用仓内契约。选择[个人模式](personal.md#资料如何放置)时先按该说明准备本机目录、索引和项目标识。已被 Git 跟踪的文件不会因忽略规则自动退出，遇到冲突先停止核对。
+```json
+{
+  "project": "inventory",
+  "scope": "inventory",
+  "framework": "Delivery Foundry",
+  "goal": "仓库人员能查询有权查看的库存",
+  "limits": ["不得显示无权查看的库位"],
+  "rules": ["AGENTS.md"],
+  "specs": ["docs/spec.md"],
+  "checklist": "docs/CHECKLIST.md",
+  "focus": [
+    {"id": "AC-001", "title": "查询库存", "anchor": "| AC-001 |", "status": "未启动", "next": "核对查询入口和权限边界"}
+  ]
+}
+```
 
-1. 从项目现行规则确认目标、范围、授权和唯一活动清单。只读执行 `python3 scaffold.py plan 项目路径`。现有绑定先确认版本及归属，禁止重建覆盖。
-2. 在业务仓备份受影响文件。仅在获准时补充缺失入口，并按[工具指南](../delivery/GUIDE.md)建立 `.delivery/project.json`。新接入的普通项目使用 `Delivery Foundry`，已有框架的标识由项目负责人决定是否切换。
-3. 在业务仓根目录执行 `delivery bind < .delivery/project.json`。检查 `delivery status` 的目标、主线、告警和实际证据。没有主线时先核清单和最新决定，不自行标通过。
-4. 个人模式先在主仓启用 `delivery manage enable`。获准后执行 `delivery dashboard --refresh --no-open`，再用 `delivery verify . --out .delivery/dashboard/index.html` 复核。确认 `git ls-files -co --exclude-standard -- .delivery` 在共享模式只列出 project.json，个人模式应无输出。
+先[安装对应框架](../README.md#安装)。核对目标仓、配置、AGENTS.md 和引用文件。首次绑定会建立本机来源基线，检查忽略规则、项目入口和 Skill，并可能补写缺失的项目文件。获准后在业务主仓执行以下命令。
+
+```bash
+delivery --version
+delivery bind < .delivery/project.json
+delivery status
+git status --short
+git ls-files -co --exclude-standard -- .delivery
+```
+
+核对 `main`、`focus`、`alerts` 和实际停点。`.delivery` 下只应列出团队配置。缺少本机回执时，不能继承其他人的实测结论。若获准生成看板，执行 `delivery dashboard --refresh --no-open`，再执行 `delivery verify . --out .delivery/dashboard/index.html`，应返回 `"matched"`。
+
+## 个人模式
+
+按[个人项目](personal.md#资料如何放置)准备主仓的个人配置、索引和原件。团队配置可以同时存在，两份配置的框架必须一致。只使用个人配置时，Git 不应列出任何个人资料。个人配置不会自动把会话规则写进团队 AGENTS.md，按[会话检查](personal.md#会话检查)核对实际加载的本机规则。
 
 ## 已绑定项目增加 Skill
 
-升级安装后，按[项目级 Skill](../README.md#项目级-skill)核对差异并显式同步。保留项目自定义说明。项目 Skill 同步不会更新 AGENTS.md。按实际模式核对旧入口，个人项目参照 [会话检查](personal.md#会话检查)，保留用户边界和原有轻量检查，避免同一轮重复读取。项目仅启用共享模式时使用原生清单和 status。
+在主仓运行 `delivery skills` 查看状态，`delivery skills diff` 查看差异。获准后运行 `delivery skills sync`。保留项目定制、主动删除的副本及同名冲突，按[Skill 说明](skills.md)逐项核对。同步 Skill 不改写项目规则。

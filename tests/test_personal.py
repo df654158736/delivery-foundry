@@ -81,6 +81,146 @@ class RequirementsBoard(unittest.TestCase):
         flow.save(self.root/flow.CONFIG, config)
         flow.bind(self.root, config)
 
+    def test_agent_catalog_revision_and_identity(self):
+        self.bind()
+        folder = self.root / "docs/agent-quality"
+        folder.mkdir(parents=True)
+        path = folder / "behaviors.csv"
+        path.write_text("id,rule,goal,no,variant,adjacent,case,ref\nA.1,B,C,D,E,F,G,-\n")
+        old = maintenance.managed_revision(flow, self.root)
+        self.assertNotIn("agent", maintenance.editor_view(flow, self.root))
+        config = flow.read(self.root/flow.CONFIG)
+        config["framework"] = "Agent Foundry"
+        flow.save(self.root/flow.CONFIG, config)
+        view = maintenance.editor_view(flow, self.root)
+        self.assertNotEqual(old, view["revision"])
+        self.assertEqual(view["agent"]["beh"][0][-1], "-")
+        self.assertFalse(maintenance.framework_matches(flow, self.root))
+        path.write_text(path.read_text().replace(",-", ",test_ref"))
+        self.assertNotEqual(view["revision"], maintenance.managed_revision(flow, self.root))
+        path.unlink()
+        path.symlink_to(self.index)
+        with self.assertRaises(ValueError):
+            maintenance.editor_view(flow, self.root)
+
+    def test_agent_optional_columns_and_scope(self):
+        self.bind()
+        config = flow.read(self.root/flow.CONFIG)
+        config.update(framework="Agent Foundry", catalogs={"docs/agent-quality/behaviors.csv":"behavior"})
+        flow.save(self.root/flow.CONFIG, config)
+        path = self.root / "docs/agent-quality/behaviors.csv"
+        path.parent.mkdir(parents=True)
+        header = "行为,规则,目标,禁止,变体,相邻,线索,已核断言,尚不能证明,内部字段,补充断言,本地断言范围\n"
+        path.write_text(header + "A,B,C,D,E,F,G,-,现场,private,ref2,本地\n")
+        row = next(flow.rows(self.root,config))
+        self.assertEqual(row["next"],"缺少断言引用")
+        view = maintenance.editor_view(flow,self.root)["agent"]["beh"]
+        self.assertEqual(view[0][7:],["-","ref2","本地","现场"])
+        path.write_text(header + "A,B,C,D,E,F,G,ref1,-,private,-,本地\n")
+        updated = next(flow.rows(self.root,config))
+        self.assertEqual(updated["baseline"],row["baseline"])
+        self.assertEqual(updated["next"],"已关联，待核证据")
+
+    def test_agent_interrupted_run_is_a_hint_not_a_trial(self):
+        import os
+        from unittest.mock import patch
+        self.bind()
+        folder = self.root / "runs"
+        run = folder / "R01-sample"
+        run.mkdir(parents=True)
+        (run/"result.log").write_text("private content")
+        (folder/"R01-link").symlink_to(run)
+        (folder/"R02-other").mkdir()
+        with patch.object(flow, "HOME", self.root/"local"), patch.dict(os.environ, CODEX_THREAD_ID="sample"):
+            source = flow.HOME/"agent-evidence"/(flow.data_key(self.root)+".json")
+            source.parent.mkdir(parents=True)
+            flow.save(source, {"directory": str(folder), "since":0})
+            self.assertEqual(maintenance.evidence_candidates(flow,self.root,["R01"]),{})
+            config = flow.read(self.root/flow.CONFIG)
+            flow.save(self.root/flow.CONFIG,dict(config,framework="Agent Foundry"))
+            check = lambda: maintenance.turn_check(flow,self.root,True)
+            first = check()
+            self.assertIn("R01-sample",str(first))
+            self.assertNotIn("private content",str(first))
+            self.assertNotIn("R01-link",str(first))
+            self.assertEqual(check(),"unchanged")
+            shutil.copytree(self.check.parent,self.check.parent.with_name("R02"))
+            self.index.write_text(self.index.read_text()+self.index.read_text().replace("R01","R02"))
+            flow.save(self.root/".delivery/state/threads.json",[
+                {"archived":False,"tasks":["R01","R02","R03"]}])
+            before = self.check.read_bytes()
+            brief = maintenance.resume_view(flow,self.root,"R01")["active"]["R01"]
+            self.assertIn("R01-sample",str(brief))
+            self.assertIn("合法反例",brief["agentReview"])
+            self.assertEqual(brief["同会话需求（核对范围后复用，不继承授权）"],["R02"])
+            self.assertEqual(brief["trials"],[])
+            self.assertEqual(before,self.check.read_bytes())
+            self.check.write_text(self.check.read_text()+"\n见 R01-sample/result.log\n")
+            self.assertNotIn("R01-sample",str(check()))
+            (run/"new.log").write_text("next")
+            os.utime(run/"new.log",(self.check.stat().st_mtime+2,)*2)
+            self.assertIn("R01-sample",str(check()))
+            folder.rename(self.root/"moved")
+            self.assertIn("未核实",str(check()))
+
+    def test_agent_display_extensions_are_opt_in(self):
+        self.bind()
+        config = flow.read(self.root/flow.CONFIG)
+        flow.save(self.root/flow.CONFIG, dict(config, framework="Agent Foundry"))
+        folder = self.root / "docs/agent-quality"
+        folder.mkdir(parents=True)
+        path = folder / "behaviors.csv"
+        path.write_text("行为,规则,目标,禁止,变体,相邻,线索,已核断言,验证方式,私有,核对条件,版本\n"
+                        "A,B,C,D,E,F,G,test,本地,hidden,跨期,v1\n")
+        def view():
+            return maintenance.editor_view(flow,self.root)["agent"]
+        self.assertEqual(view()["extraLabels"],["核对条件","验证方式"])
+        self.assertEqual(view()["beh"][0][11:],["跨期","本地"])
+        self.assertNotIn("hidden",str(view()))
+        index = self.root/".delivery/reference/agent.json"
+        index.parent.mkdir(exist_ok=True)
+        flow.save(index,{"displayColumns":["版本","版本","不存在"]})
+        self.assertEqual(view()["beh"][0][11:],["跨期","本地","v1"])
+        self.assertNotIn("hidden",str(view()))
+
+    def test_agent_receipt_survives_redirection_and_truncation(self):
+        self.bind()
+        config = flow.read(self.root/flow.CONFIG)
+        flow.save(self.root/flow.CONFIG, dict(config, framework="Agent Foundry"))
+        folder = self.root/"agent"/"test"
+        folder.mkdir(parents=True)
+        for name in ("flow.py","maintenance.py","VERSION","board.html"):
+            shutil.copy(Path(flow.__file__).with_name(name),folder/name)
+        def apply(**fields):
+            fields["revision"]=maintenance.managed_revision(flow,self.root)
+            with (self.root/"receipt.json").open("wb") as output:
+                result=subprocess.run([sys.executable,"-IB",folder/"flow.py","update","R01","--apply"],
+                    input=json.dumps(fields).encode(),stdout=output,stderr=subprocess.PIPE,cwd=self.root,check=True)
+            return (self.root/"receipt.json").read_bytes(),result.stderr.decode()
+        phases=[["核实","进行中","有回执"],["现场","阻塞","缺授权"]]
+        data,notice=apply(phases=phases)
+        self.assertIn("请负责人决定",notice)
+        self.assertIn("请负责人决定".encode(),data[:420])
+        self.assertIn("considerTradeoff",json.loads(data))
+        self.assertEqual(apply(next="核对本地回执")[1],"")
+        self.assertEqual(apply(phases=phases)[1],"")
+        phases[0][1]="已完成"
+        self.assertIn("请负责人决定",apply(phases=phases)[1])
+
+    def test_agent_remaining_work_does_not_imply_decision(self):
+        task = dict(state="进行中", steps=[], phases=[["验真","阻塞","未授权"]])
+        finish = {"gaps":[]}
+        self.assertIsNone(maintenance.closeout(task,finish))
+        note = maintenance.closeout(task,finish,agent=True)
+        for term in ("本地可补","负责人","评审","验收","发布"):
+            self.assertIn(term,note)
+        task["tradeoff"] = dict(status="继续验证",scope="原范围")
+        note = maintenance.closeout(task,finish,agent=True)
+        self.assertIn("不重复询问",note)
+        self.assertNotIn("请其决定",note)
+        task["phases"] = []
+        self.assertIsNone(maintenance.closeout(task,finish,agent=True))
+
     def test_personal_bind_relocation_and_stale_board(self):
         self.bind()
         page = self.root/flow.BOARD
@@ -713,6 +853,395 @@ class RequirementsBoard(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"摘要变化"):
             maintenance.screenshot_bytes(flow,docs,"R01",key)
 
+    def test_decision_reply_only_matches_submitted_answer(self):
+        question="直接交付还是补测？"
+        answer="补测后再确认"
+        body=json.dumps([dict(questionItemId="q",question=question,answer=answer)])
+        text="<send_user_message_question_reply>\n"+body+"\n</send_user_message_question_reply>"
+        self.assertTrue(maintenance.decision_matches(text,answer))
+        for wrong in (question,text,"补测","直接交付"):
+            self.assertFalse(maintenance.decision_matches(text,wrong))
+        self.assertFalse(maintenance.decision_matches(text.replace(body,"{"),answer))
+
+    def test_independent_review_and_coverage(self):
+        self.bind()
+        docs=self.root/".delivery"
+        self.edit("toggle",index=0,checked=False)
+        rows=[[n,"未验证","待执行",""] for n in ("[非页面] 计划 · 实机","[非页面] 实测 · 实机","[非页面] 另一项 · 本机")]
+        cards=[["trial",i,"甲版","核算","金额一致"] for i in range(3)]
+        self.edit("update",trials=rows,cards=cards,phases=[["阶段","进行中","已开工"]])
+        def finish():
+            return maintenance.trial_finish(flow,docs,maintenance.requirements(docs)["R01"])
+        report=self.root/"proof.txt"
+        report.write_text("金额相符")
+        receipt=maintenance.run_trial(flow,self.root,["R01","2","2","file",report.name])
+        rows[1][1:]=["通过","金额一致",receipt["receipt"]]
+        self.edit("update",trials=rows,cards=cards)
+        self.assertEqual(finish()["reuse"],{"1":[2]})
+        def cover(i,remaining):
+            return self.edit("update",trialScope=dict(coverage=[[i,[2],"已核金额",remaining]]))
+        with self.assertRaises(ValueError):
+            cover(3,"")
+        cover(1,"还需核对税额")
+        self.assertEqual(finish()["gaps"][0]["remaining"],"还需核对税额")
+        with self.assertRaises(ValueError):
+            self.web("accept",index=1)
+        cover(1,"")
+        self.assertEqual(finish()["reviewableItems"],[2])
+        self.assertEqual(len(finish()["proofs"]),1)
+        self.assertFalse(finish()["ready"])
+        for op,kwargs in [("accept",dict(index=0)),("toggle",dict(index=0,checked=True)),
+                          ("signoff",dict(target="已完成",conclusion="不应生效"))]:
+            with self.assertRaises(ValueError):
+                self.web(op,**kwargs)
+        with self.assertRaises(ValueError):
+            self.edit("accept",index=1)
+        self.web("accept",index=1)
+        self.assertEqual([x[0] for x in maintenance.requirements(docs)["R01"]["checks"]],[False,True])
+        self.web("feedback",index=1,message="核对口径")
+        report.write_text("替换")
+        self.assertFalse(finish().get("reviewableItems"))
+        self.assertEqual(len(finish()["gaps"]),3)
+        with self.assertRaises(ValueError):
+            self.web("accept",index=1)
+
+    def test_file_cannot_replace_browser_or_lower_scope(self):
+        self.bind()
+        rows=[[n,"未验证","待执行",""] for n in ("浏览器 · 实机","[非页面] 日志 · 实机")]
+        cards=[["trial",i,"构建一","打开","身份正确"] for i in range(2)]
+        self.edit("update",trials=rows,cards=cards,phases=[["阶段","已完成","开发完成"]])
+        report=self.root/"proof.txt"
+        report.write_text("已核身份")
+        receipt=maintenance.run_trial(flow,self.root,["R01","2","2","file",report.name])
+        rows[1][1:]=["通过","身份相符",receipt["receipt"]]
+        self.edit("update",trials=rows,cards=cards)
+        with self.assertRaisesRegex(ValueError,"不能替代页面"):
+            self.edit("update",trialScope=dict(coverage=[[1,[2],"身份正确",""]]))
+        self.edit("update",trialScope=dict(coverage=[[1,[2],"身份正确","还需打开页面"]]))
+        task=maintenance.resume_view(flow,self.root,"R01")["active"]["R01"]
+        self.assertEqual(task["trialCoverage"][rows[0][0]]["remaining"],"还需打开页面")
+        self.assertEqual(task["state"],"待复验")
+        self.edit("update",supplement="改变目标")
+        self.assertNotIn("trialCoverage",maintenance.requirements(self.root/".delivery")["R01"])
+
+    def test_scope_fixes_are_proof_bound_and_keep_history(self):
+        self.bind()
+        docs=self.root/".delivery"
+        names=["[非页面] 导出 · "+x for x in ("原版","不同验收项","复验")]
+        rows=[[name,"未验证","待执行",""] for name in names]
+        cards=[["trial",i,"版本"+str(i),"导出","金额一致"] for i in range(3)]
+        self.edit("update",trials=rows,cards=cards,phases=[["开发","已完成","已核"]])
+        get=lambda:maintenance.next_turn(flow,self.root,"R01")["active"]["R01"]
+        finish=lambda:maintenance.trial_finish(flow,docs,maintenance.requirements(docs)["R01"])
+        for i,item in enumerate(("2","1","2")):
+            path=self.root/str(i)
+            path.write_text("结果"+str(i))
+            receipt=maintenance.run_trial(flow,self.root,["R01",item,str(i+1),"file",path.name])
+            rows[i]=[names[i],"失败" if not i else "通过","金额核对",receipt["receipt"]]
+            if i<2:
+                self.edit("update",trials=rows,cards=cards)
+        with self.assertRaisesRegex(ValueError,"后续通过"):
+            self.edit("update",trialScope=dict(fixed=[[1,2,"无关"]]))
+        scope=dict(fixed=[[1,3,"复验同一金额差异"]])
+        self.edit("update",trials=rows,cards=cards,trialScope=scope)
+        self.assertTrue(finish()["ready"])
+        self.assertEqual(len(finish()["proofs"]),2)
+        self.assertEqual(get()["state"],"待验收")
+        self.assertEqual(get()["trials"],rows)
+        self.assertEqual(get()["trialHistory"][names[0]]["target"],names[2])
+        self.assertTrue(self.edit("update",trialScope=scope)["unchanged"])
+        self.assertNotIn("signoff",get())
+        path.write_text("已改")
+        self.assertEqual([g["number"] for g in finish()["gaps"]],[1,3])
+        self.assertFalse(get().get("trialHistory"))
+        path.write_text("结果2")
+        self.assertTrue(finish()["ready"])
+        maintenance.run_trial(flow,self.root,["R01","2","3","file",path.name])
+        self.assertFalse(finish()["ready"])
+        self.assertNotIn("trialHistory",get())
+
+    def test_exclusion_requires_owner_and_preserves_unrelated_gaps(self):
+        from unittest.mock import patch
+        self.bind()
+        rows=[["甲","失败","金额异常","缺图：中断"],["乙","未验证","保留",""]]
+        cards=[["trial",i,"构建甲","查询","金额准确"] for i in range(2)]
+        self.edit("update",trials=rows,cards=cards,phases=[["开发","已完成","已核"]])
+        docs=self.root/".delivery"
+        finish=lambda:maintenance.trial_finish(flow,docs,maintenance.requirements(docs)["R01"])
+        data=dict(excluded=[[1,"本期排除甲"]],quote="甲不计本次")
+        with self.assertRaises(ValueError):
+            self.edit("update",trialScope=data)
+        with patch.object(maintenance,"decision_source",return_value="2026-01-01"):
+            with self.assertRaisesRegex(ValueError,"全部"):
+                self.edit("update",trialScope=dict(data,excluded=data["excluded"]+[[2,"乙"]]))
+            with self.assertRaises(ValueError):
+                self.web("update",trialScope=data)
+            self.edit("update",trialScope=data)
+            self.assertTrue(self.edit("update",trialScope=data)["unchanged"])
+        self.assertEqual([g["number"] for g in finish()["gaps"]],[2])
+        self.assertFalse(finish()["ready"])
+        self.assertEqual(finish()["trialHistory"],{"1":"不纳入本次验收"})
+        self.edit("update",supplement="验收范围变化")
+        self.assertEqual([g["number"] for g in finish()["gaps"]],[1,2])
+
+    def test_scoped_deferral_preserves_evidence_and_signoff(self):
+        from unittest.mock import patch
+        self.bind()
+        row=["[非页面] 验证 · 导出","未验证","等样本",""]
+        cards=[["trial",0,"甲版","导出","行数一致"]]
+        self.edit("update",trials=[row],cards=cards,phases=[["开发","已完成","实现已核"]])
+        report=self.root/"report.txt"
+        report.write_text("普通样本已核")
+        receipt=maintenance.run_trial(flow,self.root,["R01","2","1","file",report.name])
+        row=[row[0],"部分通过","缺大样本",receipt["receipt"]]
+        self.edit("update",trials=[row],cards=cards)
+        docs=self.root/".delivery"
+        get=lambda:maintenance.next_turn(flow,self.root,"R01")["active"]["R01"]
+        finish=lambda:maintenance.trial_finish(flow,docs,maintenance.requirements(docs)["R01"])
+        home=self.root/"test-home"
+        folder=home/"sessions/2025/01/02"
+        folder.mkdir(parents=True)
+        thread="82000000-1000-4000-8000-000000000001"
+        quote="本次暂缓大样本，\n保留正常导出核对"
+        data=dict(quote=quote,items=[dict(trial=1,scope="大样本",resume="样本到位后补测",remaining="")])
+        src=folder/("rollout-example-"+thread+".jsonl")
+        def message(role):
+            src.write_text(json.dumps(dict(type="response_item",timestamp="2025-01-02T05:00:00Z",
+                payload=dict(role=role,type="message",content=[dict(type="input_text",text=quote)]))))
+        with patch.dict("os.environ",CODEX_THREAD_ID=thread,CODEX_HOME=str(home)):
+            message("assistant")
+            with self.assertRaises(ValueError):
+                self.edit("update",defer=data)
+            message("user")
+            for bad in (dict(data,quote="本次暂缓大样本，"),dict(data,thread="a"*36)):
+                with self.assertRaises(ValueError):
+                    self.edit("update",defer=bad)
+            with self.assertRaises(ValueError):
+                self.web("update",defer=data)
+            with self.assertRaises(ValueError):
+                self.edit("update",trials=[[row[0],"有条件通过",*row[2:]]],cards=cards)
+            self.edit("update",defer=data)
+            self.assertTrue(self.edit("update",defer=data)["unchanged"])
+        self.assertTrue(finish()["ready"])
+        self.assertEqual(get()["state"],"待验收")
+        self.assertEqual(get()["trials"],[row])
+        self.assertFalse(get()["checks"][1][0])
+        self.assertEqual(get()["trialConditions"][row[0]]["status"],"有条件通过")
+        self.assertEqual(get()["environments"]["[非页面] 验证"]["conditional"],1)
+        task=maintenance.requirements(docs)["R01"]
+        self.assertFalse(maintenance.consider_tradeoff(task,[],[row],{}))
+        self.assertTrue(maintenance.consider_tradeoff(task,[],[[row[0],"失败","普通样本回归",row[3]]],{}))
+        self.edit("update",trialRefs=[[1,"附录"]])
+        self.assertTrue(finish()["ready"])
+        self.web("accept",index=1)
+        self.web("signoff",target="待发布",conclusion="已核对暂缓项")
+        self.assertEqual(get()["state"],"待发布")
+        report.write_text("原件变化")
+        self.assertFalse(finish()["ready"])
+        self.assertEqual(get()["state"],"待复验")
+        self.assertNotIn(row[0],get().get("trialConditions",{}))
+
+    def test_mixed_deferral_does_not_release_other_gaps(self):
+        from unittest.mock import patch
+        self.bind()
+        row=["[非页面] 本机","未验证","计划",""]
+        cards=[["trial",0,"版本甲","读取","完整"]]
+        self.edit("update",trials=[row],cards=cards)
+        report=self.root/"data.txt"
+        report.write_text("缺两个条件")
+        args=["R01","2","1","file",report.name]
+        receipt=maintenance.run_trial(flow,self.root,args)
+        row=[row[0],"部分通过","缺 A 和 B",receipt["receipt"]]
+        self.edit("update",trials=[row],cards=cards)
+        docs=self.root/".delivery"
+        finish=lambda:maintenance.trial_finish(flow,docs,maintenance.requirements(docs)["R01"])
+        with patch.object(maintenance,"decision_source",return_value="2025-01-02"):
+            item=dict(trial=1,scope="A",resume="补样本",remaining="B")
+            self.edit("update",defer=dict(quote="A 暂缓",items=[item]))
+            self.assertFalse(finish()["ready"])
+            self.assertIn("B",finish()["gaps"][0]["reasons"])
+            with self.assertRaises(ValueError):
+                self.edit("update",defer=dict(quote="A 暂缓",items=[dict(item,remaining="")]))
+            receipt=maintenance.run_trial(flow,self.root,args)
+            self.edit("update",trials=[[row[0],"失败","新故障",receipt["receipt"]]],cards=cards)
+            self.assertFalse(finish()["ready"])
+            self.assertNotIn("trialConditions",finish())
+            with self.assertRaises(ValueError):
+                self.edit("update",defer=dict(quote="A 暂缓",items=[dict(item,remaining="")]))
+
+    def test_split_results_keep_gates_and_invalidate_changed_proof(self):
+        self.bind()
+        rows=[["现场 · 实机","部分通过","已核对","缺图：命令行核对"]]
+        self.edit("update",trials=rows,cards=[["trial",0,"版本","执行","成功"]])
+        path=self.root/".delivery/evidence/files/report.txt"
+        path.parent.mkdir(parents=True,exist_ok=True)
+        path.write_text("原始结果")
+        proof=str(path.relative_to(self.root))
+        entry=[2,"核心业务","打开","已验证","当前版本样本",1,proof]
+        choice=[2,"专项场景","高负载","待取舍","需要额外资源",1]
+        for bad in (entry[:-1],entry[:5]+[True,proof],[1]+entry[1:],entry[:-1]+["../bad"]):
+            with self.assertRaises(ValueError):
+                self.edit("update",results=[bad])
+        self.assertIn("considerTradeoff",self.edit("update",results=[entry,choice]))
+        task=model(self.root)["tasks"][0]
+        self.assertFalse(task["finish"]["ready"])
+        self.assertFalse(task["checks"][1][0])
+        self.assertEqual(task["results"][0]["state"],"已验证")
+        def ack():
+            request=dict(op="update",id="R01",revision=maintenance.managed_revision(flow,self.root),resultAck=0)
+            with flow.lock(flow.state(self.root)):
+                maintenance.edit_requirement(flow,self.root,request,dashboard=True)
+        with self.assertRaises(ValueError):
+            self.edit("update",resultAck=0)
+        ack()
+        self.assertTrue(model(self.root)["tasks"][0]["results"][0]["confirmed"])
+        self.assertFalse(model(self.root)["tasks"][0]["checks"][1][0])
+        ack()
+        self.assertNotIn("confirmed",model(self.root)["tasks"][0]["results"][0])
+        path.write_text("替换")
+        with self.assertRaises(ValueError):
+            ack()
+        self.assertEqual(model(self.root)["tasks"][0]["results"][0]["state"],"待复核")
+        self.assertNotIn("considerTradeoff",self.edit("update",results=[choice],next="继续"))
+        self.assertEqual(len(model(self.root)["tasks"][0]["results"]),2)
+
+    def test_trial_environment_groups_are_optional_and_keyed_by_full_name(self):
+        self.bind()
+        rows=[[name,"未验证","计划",""] for name in ("场景甲 · 核对","场景乙 · 核对","场景丙 · 导出")]
+        cards=[["trial",i,"候选","打开","检查"] for i in range(3)]
+        self.edit("update",trials=rows,cards=cards)
+        def view():
+            return model(self.root)["tasks"][0]
+        original=view()
+        self.assertNotIn("trialEnvironments",original)
+        for invalid in ({"甲":[1,2]}, {"甲":[1,2,3],"乙":[2]}, {"甲":[1,2,4]},
+                        {"甲":[True,2,3]}, {"全部环境":[1,2,3]}, {"甲\n乙":[1,2,3]}):
+            with self.assertRaises(ValueError):
+                self.edit("update",trialEnvironments=invalid)
+        self.edit("update",trialEnvironments={"联调":[1,3],"隔离":[2]})
+        grouped=view()
+        self.assertEqual(grouped["environments"]["联调"]["unverified"],2)
+        self.assertEqual(grouped["environments"]["隔离"]["total"],1)
+        for key in ("checks","trials","trialEvidence","cards"):
+            self.assertEqual(original[key],grouped[key])
+        self.edit("update",trials=rows[::-1]+[["新场景","未验证","计划",""]],cards=[["trial",3,"候选","查看","对照"]])
+        self.assertEqual(view()["trialEnvironments"][rows[2][0]],"联调")
+        self.assertEqual(view()["environments"]["未分组"]["total"],1)
+        self.edit("update",trialEnvironments={})
+        self.assertNotIn("trialEnvironments",view())
+        self.assertIn("场景甲",view()["environments"])
+
+    def test_run_target_and_summary_freshness(self):
+        self.bind()
+        docs=self.root/".delivery"
+        row=["[非页面] 本机 · 核算","未验证","准备",""]
+        cards=[["trial",0,"计划构建甲","查询","与台账一致"]]
+        self.edit("update",trials=[row],cards=cards,validation="待执行",risk="待核实")
+        def view():
+            return maintenance.next_turn(flow,self.root,"R01")["active"]["R01"]
+        self.assertNotIn("summaryReview",view())
+        (self.root/"result.tsv").write_text("3")
+        def run():
+            return maintenance.run_trial(flow,self.root,["R01","2","1","file","result.tsv"])["receipt"]
+        receipt=run()
+        passed=[row[0],"通过","一致",receipt]
+        target=[receipt[4:-1],"构建乙","发布记录第 3 行"]
+        self.edit("update",trials=[passed],cards=cards,trialTargets=[target])
+        self.assertEqual(view()["trialTargets"][row[0]],target[1:])
+        self.assertEqual(view()["summaryReview"],["validation","risk"])
+        self.edit("update",validation="核算一致")
+        self.assertEqual(view()["summaryReview"],["risk"])
+        self.edit("update",risk="待核实")
+        self.edit("update",trialRefs=[[1,"日志第 4 行"]])
+        self.assertNotIn("summaryReview",view())
+        before=(docs/"state/trial-runs.json").read_bytes()
+        with self.assertRaisesRegex(ValueError,"不同版本"):
+            self.edit("update",trialTargets=[[target[0],"其他","记录"]])
+        self.assertEqual(before,(docs/"state/trial-runs.json").read_bytes())
+        run()
+        self.assertNotIn("trialTargets",view())
+        with self.assertRaisesRegex(ValueError,"本轮取证"):
+            self.edit("update",trialTargets=[target])
+
+    def test_file_trial_and_append_only_references(self):
+        self.bind()
+        docs=self.root/".delivery"
+        row=["[非页面] 本机 · 核算","未验证","准备",""]
+        cards=[["trial",0,"构建甲","查询","与台账一致"]]
+        self.edit("update",trials=[row],cards=cards)
+        report=self.root/"result.tsv"
+        report.write_text("expected\\tactual\n3\\t3\n")
+        args=["R01","2","1","file"]
+        def capture(name):
+            return maintenance.run_trial(flow,self.root,args+[name])
+        def finish():
+            return maintenance.trial_finish(flow,docs,maintenance.requirements(docs)["R01"])
+        (self.root/"link").symlink_to(report)
+        for name in ("link","../result.tsv",".delivery/state/changes.json",str(report)):
+            with self.assertRaises(ValueError):
+                capture(name)
+        receipt=capture(report.name)
+        self.assertFalse(finish()["ready"])
+        passed=[row[0],"通过","一致",receipt["receipt"]]
+        with self.assertRaisesRegex(ValueError,"不能报通过"):
+            self.edit("update",trials=[passed],cards=[["trial",0,"构建乙","查询","一致"]])
+        self.edit("update",trials=[passed],cards=cards)
+        self.assertTrue(finish()["ready"])
+        self.assertEqual(finish()["proofs"],[dict(number=1,item=2,images=0,file=report.name)])
+        run=docs/"state/trial-runs.json"
+        saved=run.read_bytes()
+        self.edit("update",trialRefs=[[1,"日志第 4 行"]])
+        self.assertTrue(self.edit("update",trialRefs=[[1,"日志第 4 行"]])["unchanged"])
+        self.assertTrue(finish()["ready"])
+        self.assertEqual(saved,run.read_bytes())
+        t=maintenance.next_turn(flow,self.root,"R01")["active"]["R01"]
+        self.assertEqual(t["trialRefs"],{"1":["日志第 4 行"]})
+        self.assertEqual(t["environments"]["[非页面] 本机"]["passed"],1)
+        self.edit("update",trialEnvironments={"隔离":[1]})
+        self.assertEqual(model(self.root)["tasks"][0]["environments"]["隔离"]["passed"],1)
+        self.assertTrue(finish()["ready"])
+        self.assertEqual(saved,run.read_bytes())
+        self.assertFalse(t["checks"][1][0])
+        for refs in ([[0,"错误"]],[[1,receipt["receipt"]]],[[1,"两行\n文字"]]):
+            with self.assertRaises(ValueError):
+                self.edit("update",trialRefs=refs)
+        with self.assertRaisesRegex(ValueError,"不能报通过"):
+            self.edit("update",trials=[[row[0],"通过","更换结果",passed[3]]],cards=cards)
+        rev=maintenance.managed_revision(flow,self.root)
+        report.write_text("changed")
+        self.assertNotEqual(rev,maintenance.managed_revision(flow,self.root))
+        self.assertFalse(finish()["ready"])
+        report.unlink()
+        self.assertFalse(finish()["ready"])
+        self.assertFalse(finish()["proofs"])
+
+    def test_capture_failure_is_not_a_business_failure(self):
+        from unittest.mock import patch
+        from contextlib import redirect_stdout
+        import io
+        self.bind()
+        row=["浏览器","未验证","准备",""]
+        self.edit("update",trials=[row],cards=[["trial",0,"甲","打开","可见"]])
+        script=self.root/"case.cjs"
+        script.write_text("void 0")
+        args=["R01","2","1"]
+        with self.assertRaisesRegex(ValueError,"浏览器范围"):
+            maintenance.run_trial(flow,self.root,args+["file",script.name])
+        for ready,code,reason in [(False,1,"工具未就绪"),(True,1,"脚本异常"),(True,0,"取证缺图")]:
+            real_run = subprocess.run
+            def run(cmd,cwd=None,**kwargs):
+                if cmd[0] != "node":
+                    return real_run(cmd, **kwargs)
+                if ready:
+                    (Path(cmd[2]).parent/"ready").touch()
+                return subprocess.CompletedProcess(cmd,code)
+            with patch("subprocess.run",run),redirect_stdout(io.StringIO()),self.assertRaisesRegex(ValueError,reason):
+                maintenance.run_trial(flow,self.root,args+["http://localhost",".result",str(script)])
+            t=maintenance.next_turn(flow,self.root,"R01")["active"]["R01"]
+            self.assertEqual(t["trials"],[row])
+            self.assertIn(reason,t["trialEvidence"][0])
+        self.assertEqual(len(maintenance.stored(self.root/".delivery","trial-runs.json")["R01"]),3)
+
     def test_trial_image_must_match_current_row_and_run(self):
         self.bind()
         docs=self.root/".delivery"
@@ -740,6 +1269,10 @@ class RequirementsBoard(unittest.TestCase):
             return subprocess.run([sys.executable,"-IB",flow.__file__,"finish","R01"],cwd=self.root,capture_output=True,text=True)
         self.assertTrue(json.loads(finish().stdout)["ready"])
         saved=path.read_bytes()
+        self.edit("update",trialRefs=[[1,"操作日志 · 第 2 轮"]])
+        self.assertEqual(get(),"已留现场截图")
+        self.assertEqual(saved,path.read_bytes())
+        self.assertTrue(json.loads(finish().stdout)["ready"])
         flow.save(path,{"R01":[dict(entry,bound=row,status="脚本失败，已留现场截图")]})
         current=model(self.root)["tasks"][0]
         summary=current["environments"]["浏览器"]
@@ -876,6 +1409,303 @@ class RequirementsBoard(unittest.TestCase):
         self.assertEqual(maintenance.requirements(self.root/".delivery")["R01"]["state"],"进行中")
         self.assertNotIn("验收回执：",self.check.read_text())
 
+    def test_tradeoff_owner_only_preserves_failed_and_open_items(self):
+        from unittest.mock import patch
+        self.bind()
+        self.edit("update",groups=[dict(index=1,steps=[[False,"复验","缺环境"]])],
+                  trials=[["本机","失败","第一次超时","缺图：进程中断"]],
+                  cards=[["trial",0,"测试版","提交","有结果"]])
+        def brief():
+            with patch.dict("os.environ",CODEX_THREAD_ID="example"):
+                return maintenance.turn_check(flow,self.root,True)
+        def read():
+            return maintenance.resume_view(flow,self.root,"R01")["active"]["R01"]
+        brief()
+        before = model(self.root)["tasks"][0]
+        proposal=dict(scope="只交付单页",evidence="单页用例 A 通过",cost="全量需额外环境",
+                      risk="多页曾超时",remaining="多页保留失败，环境就绪后复验")
+        first=self.edit("update",tradeoff=proposal)
+        self.assertEqual(brief()["changed"]["R01"]["tradeoff"],"待负责人决定")
+        self.assertEqual(brief(),"unchanged")
+        self.assertEqual(read()["tradeoff"]["remaining"],proposal["remaining"])
+        self.assertTrue(self.edit("update",tradeoff=proposal)["unchanged"])
+        with self.assertRaises(ValueError):
+            self.edit("stageDecision",choice="同意阶段性交付")
+        with self.assertRaises(ValueError):
+            self.web("stageDecision",choice="通过")
+        with self.assertRaises(ValueError):
+            self.edit("update",tradeoff=dict(proposal,status="同意阶段性交付"))
+        self.edit("update",next="继续独立项")
+        with self.assertRaises(maintenance.StaleEdit):
+            maintenance.edit_requirement(flow,self.root,dict(op="stageDecision",id="R01",
+                choice="同意阶段性交付",revision=first["revision"]),dashboard=True)
+        self.web("stageDecision",choice="同意阶段性交付")
+        self.assertEqual(brief()["changed"]["R01"]["tradeoff"],"同意阶段性交付")
+        self.assertEqual(brief(),"unchanged")
+        after=model(self.root)["tasks"][0]
+        for key in ("spec","checks","steps","trials","state","done","development"):
+            self.assertEqual(before[key],after[key])
+        self.assertFalse(maintenance.trial_finish(flow,self.root/".delivery",after)["ready"])
+        with self.assertRaises(ValueError):
+            self.web("signoff",target="已完成",conclusion="不应通过")
+        with self.assertRaises(ValueError):
+            self.web("stageDecision",choice="继续验证")
+        self.assertTrue(self.edit("update",tradeoff=proposal)["unchanged"])
+        self.edit("update",risk="发现新风险")
+        self.assertEqual(read()["tradeoff"]["status"],"同意阶段性交付")
+        self.assertIn("风险",read()["tradeoff"]["review"])
+        self.assertTrue(self.edit("update",tradeoff=proposal)["unchanged"])
+        self.assertIn("同意阶段性交付",self.check.read_text())
+        self.edit("update",tradeoff=dict(proposal,risk="新风险"))
+        self.web("stageDecision",choice="继续验证")
+        self.assertEqual(read()["tradeoff"]["status"],"继续验证")
+
+    def test_finish_counts_verified_items_not_successful_runs(self):
+        from unittest.mock import patch
+        task=dict(checks=[[False,"甲"],[False,"乙"]],cards={"trial0":[],"trial1":[]},
+                  trials=[["A","通过","核对",""],["B","通过","核对",""]])
+        def status(f,docs,t,verified):
+            for row in t["trials"]:
+                verified[row[0]]=dict(standard="甲",images=["图"])
+            return ["已留现场截图"]*2
+        with patch.object(maintenance,"trial_status",status):
+            result=maintenance.trial_finish(flow,None,task)
+            self.assertTrue(result["ready"])
+            self.assertIn("1/2 个验收主项",result["conclusion"])
+            self.assertIn("不据此认定整体达标",result["conclusion"])
+            self.assertFalse(any(x[0] for x in task["checks"]))
+            task["trials"][0][1]="失败"
+            result=maintenance.trial_finish(flow,None,task)
+            self.assertFalse(result["ready"])
+            self.assertNotIn("本轮凭据",result["conclusion"])
+
+    def test_planning_review_follows_dashboard_without_changing_lint(self):
+        self.bind()
+        self.check.write_text(self.check.read_text().replace("待复验","待确认").replace("[x] 本机","[ ] 本机"))
+        def apply(**data):
+            data["revision"]=maintenance.managed_revision(flow,self.root)
+            return json.loads(subprocess.check_output(
+                [sys.executable,"-IB",flow.__file__,"update","R01","--apply"],
+                cwd=self.root,text=True,input=json.dumps(data)))
+        groups=[dict(index=1,steps=[[False,"示例",""]])]
+        result=apply(groups=groups)
+        self.assertEqual(next(iter(result)), "planningReview")
+        prefix=json.dumps(result,ensure_ascii=False)[:100]
+        for text in ("直接补齐","原因和后续安排","不强拆"):
+            self.assertIn(text,prefix)
+        self.assertIn("未拆子项 1。",result["planningReview"])
+        self.assertIn("未登记正式自测",result["planningReview"])
+        self.assertNotIn("planningReview",apply(groups=groups))
+        self.assertNotIn("planningReview",apply(next="准备样本"))
+        self.assertNotIn("planningReview",apply(progress=[[2,1,False,"待核"]]))
+        self.assertNotIn("planningReview",apply(validation="核对资料"))
+        self.assertNotIn("planningReview",apply(phases=[["实施","进行中","开工"]]))
+
+    def test_planning_review_excludes_ambiguous_research_and_active_work(self):
+        task=dict(state="待开发",checks=[[False,"甲"],[False,"乙"]],
+                  steps=[[[False,"步骤",""]],[[False,"步骤",""]]],phases=[["实施","未开始",""]],
+                  review={"openDecisions":[]},cards={"acceptance0":["简名 · 说明","做","查"]},
+                  trials=[["样本 · 简名","未验证","",""],["环境 · 乙","未验证","",""]])
+        review=lambda **kw:maintenance.planning_review(dict(task,**kw),{"reframe":{}})
+        self.assertIsNone(review())
+        self.assertIn("待决 D2",review(review={"openDecisions":["D2"]}))
+        self.assertIn("未关联自测的主项 2",review(research={"环境 · 乙":"调研"}))
+        note=review(cards={"acceptance0":["乙","做","查"]})
+        self.assertIn("2 组自测未唯一关联",note)
+        self.assertIn("未关联自测的主项 1、2",note)
+        self.assertIsNone(review(state="进行中",steps=[[],[]]))
+        self.assertIsNone(review(steps=[[],[]],trials=[["样本","失败","错误",""]]))
+        self.assertIsNone(review(steps=[[],[]],phases=[["开发","已完成","完成"]]))
+
+    def test_closeout_only_at_verification_boundary(self):
+        self.bind()
+        def apply(**fields):
+            fields["revision"]=maintenance.managed_revision(flow,self.root)
+            return json.loads(subprocess.check_output(
+                [sys.executable,"-IB",flow.__file__,"update","R01","--apply"],
+                cwd=self.root,text=True,input=json.dumps(fields)))
+        self.edit("update",groups=[dict(index=1,steps=[[False,"验证边界",""]])],
+            phases=[["实现","进行中","验证中"]],
+            trials=[["样本","部分通过","仍缺一类","缺图：未取得"]],
+            cards=[["trial",0,"候选","打开","可见"]])
+        for fields in [dict(next="继续"),dict(validation="进行中"),dict(trialRefs=[[1,"报告甲"]])]:
+            self.assertNotIn("considerTradeoff",apply(**fields))
+        summary=apply(validation="原样本已核",risk="仍缺外部样本",next="复核")
+        self.assertEqual(next(iter(summary)), "considerTradeoff")
+        prefix=json.dumps(summary,ensure_ascii=False,indent=2)[:125]
+        for term in ("大白话","建议怎么选","代价","请负责人决定","已答复不重问"):
+            self.assertIn(term,prefix)
+        self.assertIn("开发子项未完成 1 项",summary["considerTradeoff"])
+        self.assertIn("不能正式业务验收",summary["considerTradeoff"])
+        self.assertIn("开发子项未完成 1 项（2.1）",summary["considerTradeoff"])
+        self.assertIn("正式实测未齐 1 组（1）",summary["considerTradeoff"])
+        self.assertIn("开发阶段未完成 1 个",summary["considerTradeoff"])
+        self.assertIn("剩余阻塞与风险",summary["considerTradeoff"])
+        self.assertNotIn("仍缺外部样本",summary["considerTradeoff"])
+        self.assertNotIn("considerTradeoff",apply(validation="补一次对照",risk="仍缺外部样本"))
+        stage=apply(phases=[["实现","已完成","已复核"]])
+        self.assertIn("另核授权",stage["considerTradeoff"])
+        self.assertNotIn("considerTradeoff",apply(phases=[["实现","已完成","追加说明"]]))
+        def finish():
+            rev=maintenance.managed_revision(flow,self.root)
+            p=subprocess.run([sys.executable,"-IB",flow.__file__,"finish","R01"],
+                cwd=self.root,text=True,capture_output=True)
+            self.assertNotEqual(p.returncode,0)
+            result=json.loads(p.stdout)
+            self.assertFalse(result["ready"])
+            self.assertIn(result["closeout"],p.stderr)
+            self.assertEqual(rev,maintenance.managed_revision(flow,self.root))
+            return result["closeout"]
+        self.assertIn("负责人决定",finish())
+        apply(tradeoff=dict(scope="先评审",evidence="报告甲",cost="需要外部样本",
+                            risk="覆盖不足",remaining="未开放验收，补样本后复验"))
+        self.assertIn("不重复提案",finish())
+        self.web("stageDecision",choice="继续验证")
+        self.assertIn("不重复询问",finish())
+        apply(risk="新发现的限制")
+        self.assertIn("先核对影响",finish())
+
+    def test_closeout_distinguishes_existing_proof_from_unrecorded_runs(self):
+        task=dict(state="进行中",steps=[])
+        gaps=[dict(number=n,reasons=[reason]) for n,reason in enumerate(
+            ("部分通过","失败","已留图，待核对本轮结果","已留文件，待核对本轮结果",
+             "截图缺失或已损坏","实机取证中，尚未完成","证据文件缺失或摘要变化"),1)]
+        finish=dict(gaps=gaps,proofs=[dict(number=n) for n in (1,2,8)])
+        note=maintenance.closeout(task,finish)
+        self.assertIn("实测 1、2 已有证据",note)
+        self.assertIn("实测 3、4 已取证",note)
+        self.assertIn("正式实测未齐 7 组",note)
+        self.assertIn("不能正式业务验收",note)
+        self.assertIn("大白话",note[:60])
+        agreed=dict(task,tradeoff=dict(scope="甲",status="继续验证"))
+        self.assertIn("不重复询问",maintenance.closeout(agreed,finish)[:35])
+        self.assertNotIn("请负责人决定",maintenance.closeout(agreed,finish))
+
+    def test_closeout_separates_independent_gates_and_limits_receipt(self):
+        task=dict(state="阻塞",steps=[[[False,"内部说明","原证据"]]*10],
+                  review={"openDecisions":["D01"]},phases=[["甲","已完成",""]])
+        finish=dict(gaps=[{"number":i} for i in range(2,12)],trialConditions={"甲":{}})
+        note=maintenance.closeout(task,finish)
+        self.assertIn("1.8等",note)
+        self.assertNotIn("1.9",note)
+        self.assertIn("未齐 10 组（2、3、4、5、6、7、8、9等）",note)
+        self.assertIn("待决 1 项",note)
+        self.assertIn("有效暂缓范围不重问",note)
+        self.assertNotIn("内部说明",note)
+        self.assertNotIn("开发阶段未完成",note)
+        self.assertIn("能推进到哪一步",note)
+
+    def test_risk_receipt_without_trials_keeps_development_context(self):
+        self.bind()
+        self.edit("update",groups=[dict(index=1,steps=[[False,"本机",""]])])
+        data=dict(revision=maintenance.managed_revision(flow,self.root),risk="等外部系统")
+        result=json.loads(subprocess.check_output(
+            [sys.executable,"-IB",flow.__file__,"update","R01","--apply"],
+            cwd=self.root,text=True,input=json.dumps(data)))
+        self.assertNotIn("finish",result)
+        self.assertIn("2.1",result["considerTradeoff"])
+        self.assertNotIn("正式实测未齐",result["considerTradeoff"])
+        stage=self.edit("update",phases=[["实施","已完成","交付前核对"]])
+        self.assertIn("considerTradeoff",stage)
+        self.assertNotIn("considerTradeoff",self.edit("update",phases=[["实施","已完成","补充说明"]]))
+
+    def test_closeout_keeps_research_and_completed_scopes_quiet(self):
+        t=dict(state="进行中",steps=[[]])
+        self.assertIsNone(maintenance.closeout(t,dict(gaps=[])))
+        t["steps"]=[[[False,"仍需核对",""]]]
+        self.assertNotIn("不能正式业务验收",maintenance.closeout(t,dict(gaps=[])))
+        for state in ("待开发","已完成","待发布","已归档"):
+            self.assertIsNone(maintenance.closeout(dict(t,state=state),dict(gaps=[{}])))
+        self.assertIsNone(maintenance.closeout(dict(t,signoff={"target":"已完成"}),dict(gaps=[{}])))
+
+    def test_tradeoff_recheck_and_inline_batch(self):
+        self.bind()
+        proposal=dict(scope="只展示摘要",evidence="验证 A",cost="需要外部样本",
+                      risk="详细项待验证",remaining="保留未验，待样本")
+        def apply(**fields):
+            fields["revision"]=maintenance.managed_revision(flow,self.root)
+            return json.loads(subprocess.check_output(
+                [sys.executable, "-IB", flow.__file__, "update", "R01", "--apply"],
+                cwd=self.root, text=True, input=json.dumps(fields)))
+        self.assertNotIn("considerTradeoff",apply(validation="正常验证"))
+        batch=apply(validation="新增验证",risk="普通进展仍缺样本")
+        self.assertNotIn("considerTradeoff",batch)
+        self.assertIn("risk",batch["readback"]["verified"])
+        self.assertIn("considerTradeoff",apply(phases=[["实施","阻塞","环境未就绪"]]))
+        self.assertNotIn("considerTradeoff",apply(next="做独立项"))
+        cards=[["trial",0,"测试版","查看","有结果"]]
+        def trial(note):
+            return apply(trials=[["本机","部分通过",note,"缺图：非页面"]],cards=cards)
+        self.assertNotIn("considerTradeoff",trial("验证甲"))
+        self.assertNotIn("considerTradeoff",trial("验证乙"))
+        self.assertNotIn("considerTradeoff",trial("验证乙"))
+        apply(groups=[dict(index=1,steps=[[False,"覆盖",""]])])
+        r=apply(tradeoff=proposal,risk="说明剩余风险",progress=[[2,1,False,"未齐"]])
+        self.assertEqual(r["tradeoff"],"待负责人决定")
+        self.edit("update",progress=[[2,1,False,"样本已变"]])
+        with self.assertRaises(ValueError):
+            self.web("stageDecision",choice="同意阶段性交付")
+        for extra in [dict(cost=""),dict(scope="原文\n换行"),dict(unknown="多余")]:
+            with self.assertRaises(ValueError):
+                self.edit("update",tradeoff=dict(proposal,**extra))
+
+    def test_tradeoff_scoped_resume_and_risk(self):
+        self.bind()
+        self.edit("update",groups=[dict(index=0,steps=[[False,"独立验证",""]])])
+        p=dict(scope="摘要",evidence="样本甲",cost="缺少多页环境",risk="超时",
+               remaining="第 2 项等环境恢复再验",items=[2])
+        for invalid in [[],[True],[3],[2,2],["2"]]:
+            with self.assertRaises(ValueError):
+                self.edit("update",tradeoff=dict(p,items=invalid))
+        self.edit("update",tradeoff=p)
+        self.web("stageDecision",choice="同意阶段性交付")
+        def read():
+            return maintenance.resume_view(flow,self.root,"R01")["active"]["R01"]["tradeoff"]
+        initial=read()
+        self.assertNotIn("context",initial)
+        self.edit("update",design="补充无关设计",progress=[[1,1,True,"通过"]])
+        self.edit("replace",index=0,text="其他标准")
+        self.assertEqual(initial,read())
+        with self.assertRaises(ValueError):
+            self.edit("update",tradeoff=dict(p,cost="改写同一建议"))
+        self.edit("replace",index=1,text="新要求")
+        self.assertEqual(read()["remaining"],p["remaining"])
+        self.assertIn("范围",read()["review"])
+        self.assertEqual(read()["status"],"同意阶段性交付")
+
+    def test_tradeoff_internal_signal_is_not_a_user_decision(self):
+        self.bind()
+        def update(**kw): return self.edit("update",**kw)
+        self.assertIn("considerTradeoff",update(risk="外部样本无法取得"))
+        self.assertNotIn("considerTradeoff",update(risk="外部样本无法取得",next="独立进展"))
+        p=dict(scope="导出",evidence="样本",cost="外部环境",risk="大文件",remaining="待复测")
+        update(tradeoff=p)
+        self.assertIn("considerTradeoff",update(phases=[["导出","阻塞","环境缺失"]]))
+        self.assertNotIn("considerTradeoff",update(phases=[["导出","阻塞","说明更新"]]))
+        with self.assertRaises(ValueError):
+            self.web("stageDecision",choice="同意阶段性交付")
+        t=dict(phases=[],trials=[["本机","通过","甲","A"]],research={})
+        self.assertTrue(maintenance.consider_tradeoff(t,[],[["本机","部分通过","乙","B"]],{}))
+        self.assertFalse(maintenance.consider_tradeoff(t,[],[["本机","失败","乙","B"]],{"本机":"调研"}))
+
+    def test_legacy_tradeoff_migrates_on_write_only(self):
+        self.bind()
+        p=dict(scope="单页",evidence="样本",cost="环境",risk="多页",remaining="待补")
+        self.edit("update",tradeoff=p)
+        self.web("stageDecision",choice="继续验证")
+        text=self.check.read_text()
+        raw=maintenance.field(text,"交付取舍")
+        record=json.loads(raw)
+        record.pop("context")
+        legacy=text.replace(raw,json.dumps(record,ensure_ascii=False))
+        self.check.write_text(legacy)
+        self.assertEqual(model(self.root)["tasks"][0]["tradeoff"]["status"],"继续验证")
+        self.assertEqual(self.check.read_text(),legacy)
+        self.edit("update",design="说明")
+        self.assertNotIn("review",model(self.root)["tasks"][0]["tradeoff"])
+        self.edit("update",risk="新增限制",tradeoff=dict(p,risk="新增限制"))
+        self.assertEqual(model(self.root)["tasks"][0]["tradeoff"]["status"],"待负责人决定")
+
     def test_owner_signoff_is_explicit(self):
         self.bind()
         fields=dict(target="已完成",conclusion="接受验证范围")
@@ -990,10 +1820,10 @@ class RequirementsBoard(unittest.TestCase):
     def test_overview_evidence_linking(self):
         html=Path(maintenance.__file__).with_name("board.html").read_text()
         source=html[html.index("function shotsFor("):html.index("function gallery(")]
+        source+=html[html.index("const researchRow="):html.index("function addTrialRef(")]
         source+=html[html.index("function proofItems("):html.index("function itemDetail(")]
         subprocess.run(["node","-"],input=source+r"""
 const assert=require("node:assert/strict"),goalSeparator=" ｜用户目标：";
-const researchRow=(t,name)=>Object.hasOwn(t.research,name);
 const t={checks:[[false,"下载"],[false,"核对参数"]],steps:[[],[[true,"验证","传输测试"]]],
   cards:{acceptance0:["导出 · 测试"]},research:{调研:"旧版"},
   trials:[["本地 · 文件","部分通过","输出正确","回执"],["线上 · 导出","未验证","待测",""],["调研","部分通过"]],
@@ -1002,6 +1832,11 @@ const t={checks:[[false,"下载"],[false,"核对参数"]],steps:[[],[[true,"验�
 t.id="sample";
 t.environments={"线上":{},"本地":{}};
 t.trialEvidence=["已留现场截图","暂无现场截图"];
+t.trialHistory={"本地 · 文件":{status:"已修复"}};
+assert.equal(formalRows(t).length,1);
+assert.equal(proofItems(t)[0].images,0);
+assert.equal(trialState(t,"本地 · 文件","失败"),"已修复");
+delete t.trialHistory;
 const [a,b]=proofItems(t);
 assert.equal(verdict(t,a).code,4);
 t.trials[1][1]="部分通过";
@@ -1027,6 +1862,26 @@ assert.equal(a.runs.length,2);
 assert.equal(a.images,1);
 assert.equal(a.other[0].run,"old");
 assert.equal(b.notes[0][2],"传输测试");
+const esc=String,btn=String;
+selectedEnv.clear();
+assert.equal(currentEnv(t),"线上");
+t.trialEnvironments={"本地 · 文件":"联调","线上 · 导出":"隔离"};
+t.environments={"联调":{total:1,failed:1},"隔离":{total:1,unverified:1}};
+assert.deepEqual(environmentOptions(t),["全部环境","联调","隔离"]);
+t.trialRefs={"1":["第一行的核对记录"],"2":["第二行的核对记录"]};
+assert.deepEqual(proofItems(t)[0].runs.map(r=>r.refs),[["第一行的核对记录"],["第二行的核对记录"]]);
+delete t.trialRefs;
+assert.equal(verdict(t,a).code,2);
+assert.equal(verdict(t,a).rows.length,2);
+assert.match(resultChart(t,[a,b]),/0\/2<\/b>实测通过/);
+selectedEnv.set(t.id,"隔离");
+assert.equal(verdict(t,a).code,4);
+assert.equal(verdict(t,b).code,6);
+assert.match(resultChart(t,[a,b]),/0\/1<\/b>实测通过/);
+assert.equal(verdict(t,a).other[0].shots[0].run,"new");
+selectedEnv.set(t.id,"联调");
+assert.equal(verdict(t,a).code,2);
+assert.equal(verdict(t,a).rows[0].name,"本地 · 文件");
 t.cards.acceptance1=["导出 · 另一个条件"];
 assert.equal(proofItems(t)[0].runs.length,1);
 t.checks[1][1]="下载";
@@ -1378,6 +2233,66 @@ async function api(name){
             self.check.write_text(old.replace("- [x] 本机",text))
             with self.assertRaises(ValueError):
                 model(self.root)
+
+    def test_shared_config_and_concurrent_worktrees(self):
+        import os, uuid
+        from concurrent.futures import ThreadPoolExecutor
+        self.bind()
+        team = self.root / flow.CONFIG
+        team.rename(self.root / flow.LOCAL_CONFIG)
+        team.write_text('{"framework":"Delivery Foundry","project":"shared"}')
+        def git(*args):
+            subprocess.run(["git", "-c", "user.name=Example", "-c", "user.email=example@example.invalid",
+                            *args], cwd=self.root, check=True, capture_output=True)
+        git("add", "-f", flow.CONFIG)
+        git("commit", "-qm", "team configuration")
+        shared = team.read_bytes()
+        trees = [self.root / "a", self.root / "b"]
+        for tree in trees:
+            git("worktree", "add", "-q", "--detach", str(tree))
+        other = self.check.parent.with_name("R02")
+        shutil.copytree(self.check.parent, other)
+        self.index.write_text(self.index.read_text() + self.index.read_text().replace("R01", "R02"))
+        threads = {tree:str(uuid.uuid4()) for tree in trees}
+        def cli(tree, *args, data=None, ok=True):
+            p = subprocess.run([sys.executable, "-IB", flow.__file__, *args], cwd=tree,
+                               input=json.dumps(data), capture_output=True, text=True,
+                               env=dict(os.environ, CODEX_THREAD_ID=threads[tree]))
+            self.assertEqual(p.returncode == 0, ok, p.stderr)
+            return json.loads(p.stdout) if ok else p.stderr
+        def update(tree, rid, rev, text, ok=True):
+            return cli(tree, "update", rid, "--apply", data=dict(revision=rev, next=text), ok=ok)
+        a,b = trees
+        with ThreadPoolExecutor(2) as pool:
+            links = list(pool.map(lambda t: cli(t,"next","--id","R01","--resume"), trees))
+            self.assertTrue(all(r["linked"] for r in links))
+            self.assertEqual({r["id"] for r in flow.read(flow.state(self.root)/"threads.json")}, set(threads.values()))
+            rev = cli(a, "update", "R01", "--brief")["revision"]
+            rev2 = cli(b, "update", "R02", "--brief")["revision"]
+            writes = [pool.submit(update,a,"R01",rev,"第一项"),pool.submit(update,b,"R02",rev2,"第二项")]
+            for write in writes:
+                write.result()
+        self.assertIn("第一项", self.check.read_text())
+        self.assertIn("第二项", (other/"CHECKLIST.md").read_text())
+        self.assertIn("本需求", update(b,"R01",rev,"覆盖",False))
+        self.assertIn("本需求", update(b,"R01",rev2,"跨项",False))
+        self.edit("update", trials=[["[非页面] 文件","未验证","准备",""]],
+                  cards=[["trial",0,"甲","核对","一致"]])
+        (self.root/"proof").write_text("main")
+        (a/"proof").write_text("tree")
+        cli(a, "trial","R01","2","1","file","proof")
+        run = flow.read(flow.state(self.root)/"trial-runs.json")["R01"][-1]
+        self.assertEqual(run["checkout"]["tree"], flow.data_key(a))
+        self.assertEqual(run["checkout"]["head"], flow.git(a,"rev-parse","HEAD"))
+        (a/"proof").unlink()
+        self.assertEqual((self.root/run["file"]).read_text(), "tree")
+        self.assertEqual(team.read_bytes(), shared)
+        self.assertFalse((a/".delivery/state").exists())
+        git("rm","-q",flow.CONFIG)
+        self.assertIn("R01", cli(b,"next","--id","R01","--brief")["active"])
+        git("restore","--staged","--worktree",flow.CONFIG)
+        git("add","-f",flow.LOCAL_CONFIG)
+        self.assertIn("已被 Git 跟踪",cli(a,"update","R01",ok=False))
 
     def test_resume_only_links_explicit_active_current_session(self):
         import os, uuid

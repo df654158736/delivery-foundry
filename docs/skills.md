@@ -1,25 +1,33 @@
-# Skill composition · 按需组合
+# 开发方法与项目操作
 
-This framework is intended for general software delivery, with specialized extensions considered only when the problem requires them.
+项目的 Spec、用户决定和授权确定工作范围。AI 根据任务加载需要的 Skill，普通咨询和小修复无需完整开发流程。
 
-| Portable core | When to load | Responsibility |
-| --- | --- | --- |
-| [goal-driven-development](../skills/goal-driven-development/SKILL.md) | Cross-stage delivery, ongoing optimization, outgoing handoff or explicit archive | Choose and revisit high-value work; evidence, dynamic Checklist, archive |
-| [goal-aligned-design](../skills/goal-aligned-design/SKILL.md) | Consequential product/behavior decisions; autonomous-agent design or evaluation | User outcome, responsible layer, generalizable invariants and stop conditions |
-| [codebase-design](../skills/codebase-design/SKILL.md) | Module/interface design and structural refactoring | Useful abstraction, responsibility, locality and testability |
+## 开发方法
 
-All three are bundled for offline use. They are concise portable editions, not a full copy of any particular local installation. Read the relevant method on demand. Do not introduce AI-specific checks into normal CRUD, a small fix or a read-only task. The project Spec, user decisions and authorization remain authoritative. If already installed, use the current confirmed authority; no duplicate name or silent downgrade.
+| 方法 | 适用任务 |
+| --- | --- |
+| [goal-driven-development](../skills/goal-driven-development/SKILL.md) | 跨阶段开发、持续优化、明确交出交接包或归档 |
+| [goal-aligned-design](../skills/goal-aligned-design/SKILL.md) | 产品行为取舍、智能体设计与评估，核对用户结果、责任边界和停止条件 |
+| [codebase-design](../skills/codebase-design/SKILL.md) | 模块职责、接口设计、结构重构和可测试性 |
 
 ## 项目操作
 
-`scaffold.py init --apply` 同时复制上述三项方法和下列三个操作 Skill。现有项目的 Delivery Foundry 绑定及 `delivery skills sync` 仅管理操作 Skill。方法由项目自行维护。
+| 用户意图 | AI 使用的入口 |
+| --- | --- |
+| 把讨论登记为独立需求 | [delivery-new](../delivery/skills/delivery-new/SKILL.md) |
+| 核对范围、进度和下一步 | [delivery-check](../delivery/skills/delivery-check/SKILL.md) |
+| 保存实际成果、失败、修复和剩余工作 | [delivery-update](../delivery/skills/delivery-update/SKILL.md) |
 
-- [delivery-new](../delivery/skills/delivery-new/SKILL.md) 在明确要求时登记独立需求。
-- [delivery-check](../delivery/skills/delivery-check/SKILL.md) 按项目模式核对当前范围和停点。
-- [delivery-update](../delivery/skills/delivery-update/SKILL.md) 按实际成果维护当前依据、失败和未完成项。
+脚手架将六项 Skill 复制到业务项目的 `.agents/skills/`，可以离线使用。已有项目的绑定和同步仅管理三项项目操作。项目保留 `.agents/delivery-skills.json` 中的发行摘要，不在 Skill 内写入会话、凭据或业务证据。
 
-## Optional extensions, not prerequisites
+## 同步与定制
 
-The separate [Agent Foundry repository](https://github.com/df654158736/agent-foundry) contains agent-focused workflows. When building or improving an autonomous agent, select debug-agent-reallink for real execution diagnosis or agent-evaluation-scoring for trace-based structured evaluation. session-handoff is useful for complex cross-session continuity: on an outgoing handoff it can perform the single archive step defined by goal-driven-development; when absent, the core method works directly. Receiving a handoff does not trigger archive. Routine stage closure needs only the core method and no history consolidation by default. improve-codebase-architecture is for broader architecture diagnosis rather than every design change.
+先运行 `delivery skills` 和 `delivery skills diff`。核实范围后使用 `delivery skills sync`。
 
-These are optional references, not automatic downloads, installs or version dependencies. Review the current source and its applicability before adopting it, especially any references required by the skill. The published Agent Foundry versions may differ from a later local version; do not silently replace this framework's capability and responsibility principle with an older edition.
+- `install` 表示可首次安装，`current` 表示内容一致，`upgrade` 表示项目副本未经定制，可同步。
+- `modified` 和 `deleted` 保留项目的修改或删除选择。需要跟随发行内容时，核对差异，恢复为框架原文后再同步。
+- 同名目录、重名声明、同名个人安装或目标链接可能阻止写入。先核对项目认可的来源，保留他人的文件。用新会话确认实际加载的路径及行为。
+
+## 可选工具
+
+智能体真链排查、轨迹评分可按需参考 [Agent Foundry](https://github.com/df654158736/agent-foundry)。复杂的跨会话交接可使用 session-handoff。项目无需依赖个人安装或自动下载。接收交接和普通阶段收尾不会自动触发归档。

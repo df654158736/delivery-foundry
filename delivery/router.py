@@ -60,6 +60,9 @@ def main(args):
     if not common.returncode and Path(common.stdout.strip()).name == ".git":
         root = Path(common.stdout.strip()).resolve().parent
     config = root / ".delivery/project.json"
+    # Older projects and shared checkouts keep the original routing contract.
+    if not config.exists():
+        config = root / ".delivery/project.local.json"
     owner = opts.framework
     if config.exists():
         selected = OWNERS.get(json.loads(config.read_text())["framework"])
