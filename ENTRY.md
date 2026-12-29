@@ -1,20 +1,43 @@
-# Delivery Foundry · 接手入口
+# AI 接手入口
 
-## 继续一个业务项目
+先判断用户要维护框架、在业务项目中继续工作，还是创建项目。当前目录只有框架源码、任务却指向业务项目时，先从用户指定路径或工作区定位业务仓。多个候选无法区分时再问项目名或路径。不要在框架仓中建立业务绑定。
 
-在业务项目根目录读取该项目的 AGENTS.md 和当前用户指令。运行 `git status --short --branch`，核实项目、分支和已有改动。按主仓的 `.delivery/project.json` 选择入口。
+## 接手业务项目
 
-- 个人模式按项目规则运行一次 `delivery check --brief`。明确接手时在主仓用 `delivery next --id Rxx --resume`，仅查看用 `--brief` 替换 `--resume`。保留接续指令中的版本条件。显式检查需求时直接用 `delivery check`。有冲突、认领或来源告警时再查 `delivery status`。
-- 共享文档模式运行 `delivery status`，按实际分工和停点读取相关 Spec 与活动清单。
+1. 在目标工作树读取适用的 AGENTS.md、目录规则和最新用户决定。运行下面的命令核对本地改动、远端和主工作目录。保留其他人正在做的修改。
+2. 从主工作目录确定资料归属。普通 Git 工作树中，最后一条命令返回的 `.git` 所在父目录就是主工作目录，分支名不参与判断。主仓与当前树不同，分别核对主仓交付规则和当前树代码。
+3. 在当前工作树根按下表选一个入口。只读取与任务相关的 Spec、清单、代码和证据，不全量载入归档、截图或历史对话。
 
-已有绑定但缺本机基线时，先核对 .delivery/project.json 指向的原件。经授权后执行 `delivery bind < .delivery/project.json`。没有绑定时按[接入指南](docs/adopt.md)处理。不要对已有业务仓运行 init。
+```bash
+git status --short --branch
+git remote -v
+git rev-parse --path-format=absolute --git-common-dir
+```
 
-给开发会话的提示词可以直接使用下段。
+| 主工作目录中的配置 | 执行动作 |
+| --- | --- |
+| 有 `.delivery/project.local.json`，或未跟踪的 `.delivery/project.json` 指定 `mode: personal` | 使用个人模式。团队配置同时存在时核对框架一致。按项目规则轻检，指定需求按下节接续 |
+| 只有团队 `.delivery/project.json` | 运行 `delivery status`，核对 `main`、`focus`、`alerts` 和清单原文。以最新决定和实际证据选择下一步 |
+| 无配置，或命令尚未安装 | 先沿用项目的规则、规范和清单。获准接入时按[安装](README.md#安装)和[接入指南](docs/adopt.md)操作 |
 
-> 继续已确认目标。先核对当前用户决定、未结任务、实际代码、失败证据和影响范围。在授权内选收益最高的可执行项，开发并测试正常入口、反例和相邻回归。发现遗漏就补充原清单，保留失败和未验。说明结果、证据及停止理由。不得自行降低验收标准。
+首次克隆没有本机基线，按项目映射核对原件后再绑定。团队配置不会恢复他人的个人资料。个人配置存在而索引或证据缺失时，按[换机说明](docs/personal.md#换机)查找授权副本，不新建空清单覆盖原件。
 
-需要恢复指定交接时再读相应入口。查看本机看板可运行 `delivery dashboard`，[个人工作台](docs/personal.md#本机需求管理)须先启用。共享模式的旧快照在核对后用 `delivery dashboard --refresh` 更新。
+### 个人需求接续
 
-## 维护 Delivery Foundry 自身
+- 日常按项目规则运行一次 `delivery check --brief`。用户主动要求全面检查时直接运行 `delivery check`。
+- 只查看指定需求用 `delivery next --id R03 --brief`。明确接手时用 `delivery next --id R03 --resume`，替换为实际编号，保留工作台接续指令中的版本条件并核对关联回执。
+- 更新前用 `delivery update R03` 读取原件和 revision。并发冲突时复读差异再合入。实测在实际工作树执行，资料写回主工作目录。不要复制多份个人目录。
 
-先读[维护规则](AGENTS.md)和[项目说明](README.md)，核对 Git 现场。按照[复验说明](docs/verification.md)在临时目录验证两种模式及安装、升级和回退。避免在框架仓内创建业务项目或写入用户资料。
+### 开始工作
+
+先确认用户要看到的结果、已验证的范围、失败和未验项。已有可执行任务就按授权继续。遇到证据缺失，先找原报告，只有版本、范围或条件变化的部分需要补验。需要取舍时，说清影响、建议、代价和决定后仍会阻塞什么。沿用已明确的决定，不代签、不降低标准。
+
+交付时说明实际结果、验证依据、剩余风险和下一步。接手本身不触发归档，也不授予提交、推送、部署或修改共享数据的权限。
+
+## 维护框架
+
+读取[维护规则](AGENTS.md)和[架构说明](docs/architecture.md)，核对分支、远端及未提交改动。按任务定位入口，使用[隔离验证流程](docs/verification.md)。只想熟悉使用方式时，在框架根运行 [README 的库存示例](README.md#试跑一个新项目)。
+
+## 创建项目
+
+先按[需求访谈](docs/interview.md)补齐缺失信息，使用空目标目录。生成后从项目自己的 AGENTS.md、Spec 和 Checklist 接手。已有业务仓按[接入指南](docs/adopt.md)核对，不运行初始化。

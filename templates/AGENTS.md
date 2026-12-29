@@ -1,16 +1,21 @@
-# Project operating rules
+# 业务项目工作入口
 
-For multi-stage development, major changes, ongoing optimization, or creating/updating a handoff or explicit archive requests, read [goal-driven-development](.agents/skills/goal-driven-development/SKILL.md) at kickoff, stage review, outgoing handoff or archive as applicable. Ordinary small fixes and read-only consultation use only proportionate checks. For consequential product/behavior choices use [goal-aligned-design](.agents/skills/goal-aligned-design/SKILL.md); for module/interface design or structural refactoring use [codebase-design](.agents/skills/codebase-design/SKILL.md). Load each only when its role applies; for agent/harness changes the capability and responsibility principle in goal-aligned-design takes precedence over structural or scoring preferences.
+先读用户最新要求和适用的目录规则，核对 Git 分支、远端和未提交修改。按任务读取 [Spec](docs/spec.md) 和 [活动清单](docs/CHECKLIST.md)。需要追溯时再查[归档索引](docs/archive/README.md)。
 
-- Current authority: [Spec](docs/spec.md); current work and acceptance: [Checklist](docs/CHECKLIST.md); historical evidence: [archive index](docs/archive/README.md). Read only relevant sections. Existing project rules and user decisions retain precedence.
-- This scaffold uses shared documents mapped by `.delivery/project.json`. Run `delivery status` at startup and scope changes after binding. Verify sources before first bind. Never publish automatically.
-- Use [delivery-new](.agents/skills/delivery-new/SKILL.md) for explicitly requested independent requirements, [delivery-check](.agents/skills/delivery-check/SKILL.md) for review, and [delivery-update](.agents/skills/delivery-update/SKILL.md) for confirmed changes, failures, fixes and remaining work. Follow their shared-mode instructions and preserve existing IDs.
-- Choose work by user value and actual baseline; preserve scope, permissions, and acceptance criteria. No unauthorized commits, pushes, deployments, data access or deletion.
-- During work and at meaningful stage closure, update actual checklist state and affected rechecks, preserve original evidence and results, consolidate tasks without removing acceptance IDs, and verify unresolved obligations and links.
-- By default, consolidate historical records once before writing a user-requested outgoing handoff (creation or update), using the Handoff and archive section of goal-driven-development, or on a separate explicit archive request. Do not archive merely because a stage or turn ends, a session resumes or compacts, or an existing handoff is received. Preserve independently required evidence records as work proceeds. Follow an explicitly agreed project-specific schedule if one exists.
-- For consequential changes request independent review of design and actual delivery evidence, including net user benefit and regressions. Review or a hook receipt is not a business acceptance result.
-- No hook or stage marker is needed by default. Only if the project explicitly opts into lifecycle reminders and the hook is installed and trusted, register an independently meaningful stage with `python3 .codex/hooks/stage.py begin`; after performing closure run `python3 .codex/hooks/stage.py seal`. Reminders do not change the archive policy. Never block routine questions or interrupt unrelated work.
+## 接手
+
+本项目用 `.delivery/project.json` 映射共享文档。已绑定时在项目根执行 `delivery status`。从原件核对目标、主线、未验项和最新决定。关联工作树以 Git 主工作目录的交付资料为准，保留当前树的代码差异。
+
+首次克隆时，先核对映射中的来源。工具已安装且获准建立本机基线时，在主工作目录执行 `delivery bind < .delivery/project.json`，再用 `delivery status` 核对。缺少工具时仍可按 Spec 和清单检查任务。不要重新初始化项目或把缺失的个人证据视为已通过。
+
+## 开发与交付
+
+- 新建独立需求用 [delivery-new](.agents/skills/delivery-new/SKILL.md)，核对进度用 [delivery-check](.agents/skills/delivery-check/SKILL.md)，维护成果用 [delivery-update](.agents/skills/delivery-update/SKILL.md)。使用共享模式对应的说明。
+- 按用户能独立判断的结果拆分业务验收，分列技术验证和专项场景。保持验收编号，记录正常入口、预期、反例、被测版本和证据。保留失败、修复、未验范围和下一步。有效证据按范围复用。
+- 跨阶段开发和交接按 [goal-driven-development](.agents/skills/goal-driven-development/SKILL.md) 推进。涉及产品行为或智能体能力先读 [goal-aligned-design](.agents/skills/goal-aligned-design/SKILL.md)，设计模块或接口时读 [codebase-design](.agents/skills/codebase-design/SKILL.md)。重大变更对方案和实际交付证据做独立复核。
+- 可执行工作按授权推进。需要改变范围、投入或承担风险时，说明影响、建议、剩余阻塞及可交付范围，由负责人决定。技术验证和评审不能代替业务签收。未经授权不提交、推送、部署、删除或访问受限数据。
+- 及时维护原件。按项目约定归档，默认只在明确要求交出交接包或单独归档时集中整理。接手、普通收尾、恢复会话和上下文压缩不触发归档。仅在明确启用并信任阶段提醒时使用 `python3 .codex/hooks/stage.py begin` 和 `python3 .codex/hooks/stage.py seal`。
 
 ## 项目看板
 
-在已接入项目根目录执行 `delivery dashboard`。首次生成或刷新用 `delivery dashboard --refresh`，离线打开 `.delivery/dashboard/index.html`。仅共享 `.delivery/project.json`。常规搜索、上下文收集和文档扫描排除其余本机资料，仅按任务查指定索引或原件。
+获准后用 `delivery dashboard` 打开本机快照，来源变动后用 `delivery dashboard --refresh` 更新。`.delivery` 下仅共享 `project.json`。常规检索排除其余本机资料，按需核对指定原件和脱敏证据。

@@ -20,6 +20,7 @@ if __name__ == "__main__" and sys.flags.isolated:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 HOME = Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local/share") / "codex-delivery"
 CONFIG = ".delivery/project.json"
+LOCAL_CONFIG = ".delivery/project.local.json"
 IGNORE = "/.delivery/*\n!/.delivery/project.json\n"
 BOARD = ".delivery/dashboard/index.html"
 TAG = "<!-- delivery:"
@@ -108,8 +109,24 @@ def require(ok, reason):
         raise ValueError(reason)
 
 
+def config_path(root):
+    override = root / LOCAL_CONFIG
+    if not override.exists() and not override.is_symlink():
+        return local(root, CONFIG)
+    require(override.resolve() == override and not override.is_symlink(), "个人配置路径异常")
+    data = read(override)
+    require(data.get("mode") == "personal" and re.fullmatch("[a-f0-9]{20}", data.get("workspaceId", "")),
+            "个人配置缺少有效工作区标识")
+    team = local(root, CONFIG)
+    if team.exists():
+        shared_config = read(team)
+        require(shared_config.get("mode") != "personal" and shared_config["framework"] == data["framework"],
+                "团队和个人配置归属冲突，请核对绑定")
+    return override
+
+
 def personal(root):
-    config = root / CONFIG
+    config = config_path(root)
     return (config.is_file() and config.resolve() == config
             and read(config).get("mode") == "personal")
 
@@ -118,7 +135,7 @@ def project_key(root):
     # Receipt identity travels with the project. Locks and claims stay checkout-specific.
     if not personal(root):
         return data_key(root)
-    key = read(root / CONFIG)["workspaceId"]
+    key = read(config_path(root))["workspaceId"]
     require(re.fullmatch("[a-f0-9]{20}", key), "个人项目标识无效")
     return key
 
@@ -198,13 +215,15 @@ def check_layout(root):
     if git(root, "rev-parse", "--show-toplevel") == str(root):
         tracked = git_paths(root, "ls-files", "-z", "--", ".delivery")
         private = personal(root)
-        require(not tracked - (set() if private else {CONFIG}), "本机资料已被 Git 跟踪，请先核对")
+        legacy_private = private and config_path(root) == root / CONFIG
+        allowed = set() if legacy_private else {CONFIG}
+        require(not tracked - allowed, "本机资料已被 Git 跟踪，请先核对")
         probes = [".delivery/" + name + "/probe" for name in
                   ("state", "dashboard", "archives", "evidence", "handoffs", "tmp")]
         probes += [BOARD, ".delivery/state/local.json", ".delivery/evidence/index.json"]
         ignored = git(root, "check-ignore", "--no-index", *probes, CONFIG).splitlines()
         if private:
-            probes += [CONFIG, ".delivery/.gitignore", ".delivery/CHECKLIST.md",
+            probes += [str(config_path(root).relative_to(root)), ".delivery/.gitignore", ".delivery/CHECKLIST.md",
                        ".delivery/CONSTITUTION.md", ".delivery/requirements/R01/SPEC.md",
                        ".delivery/reference/docs/probe.md"]
             ignored = git(root, "check-ignore", "--no-index", *probes).splitlines()
@@ -322,7 +341,7 @@ def bind(root, c):
         continuation(checklist_text, c, c["continueFrom"], root)
         initial = {"quotes": c["continueFrom"]}
     require(not (root / ".codex/delivery.json").exists(), "旧绑定尚未迁移，先备份并核对")
-    config = local(root, CONFIG)
+    config = config_path(root)
     require(not config.exists() or read(config) == c, "入口已有不同配置，请先核对")
     path = local(root, "AGENTS.md")
     text = path.read_text()
@@ -331,10 +350,10 @@ def bind(root, c):
         require("<!-- delivery:start -->" not in text, "已存在其他接入版本")
     ensure_ignored(root)
     skills = {}
-    if c["framework"] == "Delivery Foundry":
+    if c["framework"] == "Delivery Foundry" or personal(root):
         import maintenance
         skills = maintenance.project_skills(sys.modules[__name__], root, "sync")
-    if personal(root) and "delivery check --brief" not in text and "delivery next" not in text:
+    if personal(root) and config != root / LOCAL_CONFIG and "delivery check --brief" not in text and "delivery next" not in text:
         text += "\n"+TURN
         atomic(path, text)
     if append_entry:
@@ -362,7 +381,7 @@ def bind(root, c):
         )
     return {
         "project": c["project"],
-        "entry": CONFIG,
+        "entry": str(config.relative_to(root)),
         "coverage": "首次接入不能证明此前无遗漏",
         **({"skills": skills} if skills else {}),
     }
@@ -397,6 +416,16 @@ def render(item):
     )
 
 
+BEHAVIOR_FIELDS = ("已核断言", "补充断言", "本地断言范围", "尚不能证明")
+
+
+def behavior_columns(header):
+    names = [name.strip() for name in header]
+    # Legacy catalogs used a final reference column, before optional evidence fields.
+    primary = names.index("已核断言") if "已核断言" in names else min(7, len(names)-1)
+    return [primary] + [names.index(name) if name in names else None for name in BEHAVIOR_FIELDS[1:]]
+
+
 def rows(root, c):
     for name, fmt in c.get("catalogs", {}).items():
         path = local(root, name)
@@ -405,9 +434,13 @@ def rows(root, c):
         with path.open(encoding="utf-8-sig") as fh:
             for n, row in enumerate(csv.reader(fh) if fmt == "behavior" else fh, 1):
                 if fmt == "behavior":
-                    if n == 1 or not row:
+                    if n == 1:
+                        columns = behavior_columns(row) if c.get("framework") == "Agent Foundry" else [-1]
                         continue
-                    ident, title, link = row[0], row[2], row[-1]
+                    if not row:
+                        continue
+                    require(len(row) >= 3 and len(row) > columns[0], "行为目录缺少必要列")
+                    ident, title, link = row[0], row[2], row[columns[0]]
                     note = "缺少断言引用" if link.strip() in ("", "-") else "已关联，待核证据"
                 else:
                     bits = [cell.strip() for cell in row.strip().strip("|").split("|")]
@@ -421,7 +454,7 @@ def rows(root, c):
                 yield {
                     "id": ident,
                     "baseline": digest(
-                        encode(row[:-1] if fmt == "behavior" else bits).encode()
+                        encode(row[:columns[0]] if fmt == "behavior" else bits).encode()
                     ),
                     "title": title[:90],
                     "source": f"{name}:{n}",
@@ -931,14 +964,15 @@ def scan(root):
         snapshot = scan(owner)
         snapshot["authority"] = str(owner)
         snapshot["checkout"] = data_key(root)
-        snapshot["checkoutChanges"] = working_copy(root, read(owner / CONFIG))
+        snapshot["checkoutChanges"] = working_copy(root, read(config_path(owner)))
         snapshot["alerts"].append(
+            "个人需求可从本树接续和更新，分支代码集成情况单独核对" if personal(owner) else
             "分支工作树仅供核对，主清单由权威工作树维护，集成前不计交付"
         )
         snapshot["stamp"] = digest(encode(snapshot).encode())[:16]
         return snapshot
-    require(local(root, CONFIG).is_file(), "未启用项目接续，按项目原入口工作")
-    c = read(local(root, CONFIG))
+    require(config_path(root).is_file(), "未启用项目接续，按项目原入口工作")
+    c = read(config_path(root))
     base = read(state(root) / "sources.json", {})
     if personal(root):
         import maintenance
@@ -1473,7 +1507,7 @@ def project_view(s):
 
 def constitution(root, s):
     """Project only explicitly selected sections of registered, verified sources."""
-    c = read(local(root, CONFIG))
+    c = read(config_path(root))
     require(digest(encode(c).encode()) == s["configHash"], "配置已变化，请重新生成")
     sections = []
     for item in c.get("constitution", []):
@@ -1540,7 +1574,7 @@ def board_data(roots):
         import maintenance
 
         receipts = maintenance.review_archives(sys.modules[__name__], root)
-        c = read(root / CONFIG)
+        c = read(config_path(root))
         native = [
             {
                 "id": public(r["id"]),
@@ -1751,7 +1785,7 @@ def verify_owner(root, d, claims):
 
 
 def change(root, d):
-    c = read(root / CONFIG)
+    c = read(config_path(root))
     check = local(root, c["checklist"])
     text = check.read_text()
     original = text
@@ -2208,6 +2242,21 @@ def main():
     require(not a.resume or a.command == "next", "仅 next 支持 --resume")
     root = a.root.resolve()
     cmd = a.command
+    # Old sessions may still address a retired personal directory. Only a local
+    # migration record and matching workspace identities can redirect those calls.
+    moved = HOME / "trees" / data_key(root) / "moved.json"
+    if moved.exists():
+        require(moved.resolve() == moved and personal(root), "原个人目录迁移记录异常")
+        dest = Path(read(moved)["root"])
+        require(dest.is_absolute() and dest.resolve() == dest and personal(dest)
+                and project_key(dest) == project_key(root) and dest != root
+                and authority(dest) == dest, "迁移目标与原工作区不符")
+        require(cmd in {"next", "check", "/check", "update", "new", "status", "dashboard",
+                        "finish", "lint", "template"}, "原目录已迁移，请在当前代码工作树执行")
+        warning = "旧目录仍可写，须核对迁移后的增量并封存。" if any(
+            os.access(root / name, os.W_OK) for name in (".delivery", ".artifacts")) else ""
+        print(f"资料已迁至 {dest}，请勿直接读写旧目录。{warning}取证请在实际代码工作树执行。", file=sys.stderr)
+        root = dest
     # Check the actual target even when invoked directly without the launcher.
     folder = Path(__file__).resolve().parent
     owner = "delivery" if (folder / "install.py").is_file() else folder.parent.name
@@ -2215,13 +2264,20 @@ def main():
     expected = owner.capitalize() + " Foundry"
     targets = [Path(v).resolve() for v in a.args] if cmd in ("publish", "verify") else [root]
     for target in targets:
-        config = authority(target) / CONFIG
+        config = config_path(authority(target))
         if config.exists():
             require(read(config)["framework"] == expected, "项目框架不匹配，请核对绑定并使用对应框架")
     if cmd == "bind":
         data = json.loads(a.args[0]) if a.args else json.load(sys.stdin)
         require(data["framework"] == expected, "绑定框架不匹配")
         a.args = [json.dumps(data)]
+    checkout = root
+    if cmd in {"next", "check", "/check", "update", "trial", "capture", "finish", "lint", "new"}:
+        project = authority(root)
+        if project != root and personal(project):
+            require(git(root, "rev-parse", "--show-toplevel") == str(root),
+                    "请在当前 Git 工作树根运行")
+            root = project
     if cmd in {"next", "check", "/check"}:
         import maintenance
         require(personal(authority(root)), "仅个人项目支持每轮摘要")
@@ -2232,23 +2288,22 @@ def main():
                 require(not a.args and a.id is None, "用法 delivery check [--brief]")
                 return maintenance.turn_check(sys.modules[__name__], project, a.brief)
             if a.resume or a.brief:
-                require(owner == "delivery" and not a.args and re.fullmatch("R[0-9]+", a.id or ""),
+                require(not a.args and re.fullmatch("R[0-9]+", a.id or ""),
                         "用法 delivery next --id Rxx --resume 或 --brief")
-                require(not a.resume or project == root, "仅在项目主仓接手")
                 return maintenance.resume_view(sys.modules[__name__], project, a.id, a.resume, a.if_key)
             return maintenance.next_turn(sys.modules[__name__], project, a.id)
     if cmd == "skills":
         import maintenance
-        require(owner == "delivery" and authority(root) == root and (root / CONFIG).is_file(),
-                "请在已绑定的 Delivery Foundry 主仓运行")
+        require((owner == "delivery" or personal(root)) and authority(root) == root and config_path(root).is_file(),
+                "请在已绑定的 Foundry 主仓运行")
         require(a.args in ([], ["status"], ["sync"], ["diff"]), "用法 delivery skills [status|diff|sync]")
         check_layout(root)
         with lock(state(root)):
             return maintenance.project_skills(sys.modules[__name__], root, a.args[0] if a.args else "status")
     if cmd == "new":
         import maintenance
-        require(owner == "delivery" and authority(root) == root and personal(root),
-                "仅在 Delivery Foundry 个人项目主仓新建")
+        require(authority(root) == root and personal(root),
+                "仅在 Foundry 个人项目主仓新建")
         require(not a.args and a.id is None, "用法 delivery new [--apply]")
         check_layout(root)
         with lock(state(root)):
@@ -2257,7 +2312,7 @@ def main():
             return maintenance.new_requirement(sys.modules[__name__], root, data)
     if cmd == "finish":
         import maintenance
-        require(owner=="delivery" and authority(root)==root and personal(root),"仅在个人项目主仓检查")
+        require(authority(root)==root and personal(root),"仅在个人项目主仓检查")
         require(len(a.args)==1 and re.fullmatch("R[0-9]+",a.args[0]),"用法 delivery finish Rxx")
         check_layout(root)
         with lock(state(root)):
@@ -2267,21 +2322,24 @@ def main():
             require(task,"需求已退出或不存在")
             module=sys.modules[__name__]
             result=maintenance.clean_personal(module,maintenance.trial_finish(module,docs,task))
+            note=maintenance.closeout(task,result, agent=owner=="agent")
+            if note:
+                result["closeout"]=note
         if not result["ready"]:
             print(encode(result))
-            raise ValueError(result["conclusion"])
+            raise ValueError(note or result["conclusion"])
         return result
     if cmd == "trial":
         import maintenance
-        require(owner=="delivery" and authority(root)==root and personal(root),"仅在个人项目主仓执行实机验收")
+        require(authority(root)==root and personal(root),"仅在个人项目主仓执行实机验收")
         check_layout(root)
-        return maintenance.run_trial(sys.modules[__name__],root,a.args)
+        return maintenance.run_trial(sys.modules[__name__],root,a.args,checkout=checkout)
     if cmd == "template":
         import maintenance
         return maintenance.template(sys.modules[__name__],a.args)
     if cmd == "lint":
         import maintenance
-        require(owner=="delivery" and authority(root)==root and personal(root),"仅在个人项目主仓核对")
+        require(authority(root)==root and personal(root),"仅在个人项目主仓核对")
         require(not a.args or len(a.args)==1 and re.fullmatch("R[0-9]+",a.args[0]),"用法 delivery lint [Rxx]")
         check_layout(root)
         with lock(state(root)):
@@ -2292,16 +2350,16 @@ def main():
         return report
     if cmd == "capture":
         import maintenance
-        require(owner=="delivery" and authority(root)==root and personal(root),"仅在个人项目主仓留存验收图")
+        require(authority(root)==root and personal(root),"仅在个人项目主仓留存验收图")
         require(len(a.args)==1 and re.fullmatch("R[0-9]+",a.args[0]),"用法 delivery capture Rxx [--apply]")
         check_layout(root)
         request = json.loads(sys.stdin.buffer.read(18000000)) if a.apply else None
         require(not a.apply or isinstance(request,dict),"请提交业务页面截图")
         with lock(state(root)):
-            return maintenance.capture(sys.modules[__name__],root,a.args[0],request)
+            return maintenance.capture(sys.modules[__name__],root,a.args[0],request,checkout=checkout)
     if cmd == "update":
         import maintenance
-        require(owner == "delivery" and authority(root) == root and personal(root), "仅在个人项目主仓更新")
+        require(authority(root) == root and personal(root), "仅在个人项目主仓更新")
         require(len(a.args) == 1 and re.fullmatch("R[0-9]+", a.args[0]), "用法 delivery update Rxx [--apply]")
         check_layout(root)
         rid = a.args[0]
@@ -2311,16 +2369,34 @@ def main():
                 data = json.load(sys.stdin)
                 require(isinstance(data, dict) and "op" not in data and "id" not in data,
                         "仅提交当前需求的子项变更")
-                result=maintenance.edit_requirement(module, root, dict(data, op="update", id=rid))
+                result=maintenance.edit_requirement(module, root, dict(data, op="update", id=rid),
+                                                    checkout=checkout)
                 docs=root/".delivery"
+                notice = result.get("considerTradeoff")
                 # Diagnostics run after the transaction. Never report a durable edit as a failed write.
                 try:
                     task=maintenance.requirements(docs,active_only=True,selected=rid)[rid]
+                    if task.get("summaryReview") and "trials" in data and not result.get("unchanged"):
+                        result["summaryReview"] = task["summaryReview"]
+                    if not result.get("unchanged"):
+                        review = maintenance.planning_review(task, data)
+                        if review:
+                            result = {"planningReview": review, **result}
                     if not result.get("unchanged") and ("next" in data or data.get("progress") or data.get("groups") or maintenance.REPORT.keys() & data.keys()):
                         result["readback"] = maintenance.progress_receipt(task, data)
-                    if task["trials"]:
-                        finish=maintenance.trial_finish(module,docs,task)
-                        if not {"trials","research","cards"} & data.keys():
+                    if "tradeoff" in data:
+                        result["tradeoff"]=task["tradeoff"]["status"]
+                    finish=maintenance.trial_finish(module,docs,task) if task["trials"] else None
+                    if finish and not result.get("unchanged") and "trials" in data and finish.get("reuse"):
+                        result["reuseReview"]="同主项已有通过凭据，先按 finish.reuse 核对覆盖，只补差额。需新授权、额外成本或调整范围时，当轮说明影响并请负责人决定。"
+                    if "considerTradeoff" in result:
+                        if owner == "agent":
+                            notice = maintenance.agent_notice(task)
+                        note=maintenance.closeout(task,finish or {"gaps":[]}, agent=owner=="agent")
+                        if note:
+                            result["considerTradeoff"]=note
+                    if finish:
+                        if not {"trials","research","cards","defer","trialScope"} & data.keys():
                             finish = dict(ready=finish["ready"],conclusion=finish["conclusion"],
                                           gapCount=len(finish["gaps"]),detail="delivery finish "+rid)
                         result["finish"]=maintenance.clean_personal(module,finish)
@@ -2329,19 +2405,27 @@ def main():
                     reason=type(exc).__name__
                     result.update(lintComplete=False,lint=[dict(code="incomplete",level="error",
                         message=("无变化" if result.get("unchanged") else "已保存")+"，资料核对未完成（"+reason+"），请运行 delivery lint "+rid+"，不要重复提交")])
+                if "considerTradeoff" in result:
+                    # Keep the action visible even when the caller clips stdout.
+                    result = {"considerTradeoff":result["considerTradeoff"], **result}
+                if owner == "agent" and "considerTradeoff" in result:
+                    try:
+                        print(f"{rid} 收尾提醒 · {notice}", file=sys.stderr, flush=True)
+                    except (OSError, ValueError):
+                        pass  # The write is durable even if the diagnostic pipe has closed.
                 return result
-            revision = maintenance.managed_revision(module, root)
+            revision = maintenance.managed_revision(module, root, rid)
             if a.step is not None:
                 tasks = maintenance.requirements(root/".delivery", active_only=True, selected=rid)
                 require(rid in tasks, "需求不在活动范围")
                 trace = maintenance.step_trace(module, root/".delivery", tasks[rid], a.step)
-                require(revision == maintenance.managed_revision(module, root), "读取期间项目已变化")
+                require(revision == maintenance.managed_revision(module, root, rid), "读取期间项目已变化")
                 return dict(trace, revision=revision)
             selected = maintenance.next_turn(module, root, rid)["active"]
             require(rid in selected, "需求不在活动范围")
-            require(revision == maintenance.managed_revision(module, root), "读取期间项目已变化")
+            require(revision == maintenance.managed_revision(module, root, rid), "读取期间项目已变化")
             if a.brief:
-                brief=dict({k:selected[rid][k] for k in ("title","state","next","done","total","development","completion","feedback","feedbackGuide","reviewHold","signoff","environments","trialEvidence","research","boundaries","pendingNote") if k in selected[rid]},id=rid,revision=revision)
+                brief=dict({k:selected[rid][k] for k in ("title","state","next","done","total","development","completion","tradeoff","feedback","feedbackGuide","reviewHold","signoff","environments","trialEvidence","trialConditions","trialHistory","trialCoverage","reviewableItems","reuse","research","boundaries","pendingNote","summaryReview") if k in selected[rid]},id=rid,revision=revision)
                 pending = maintenance.open_steps(selected[rid])
                 if pending:
                     brief["openSteps"] = pending
@@ -2352,8 +2436,8 @@ def main():
     if cmd == "manage":
         import maintenance
 
-        require(owner == "delivery" and authority(root) == root and personal(root),
-                "请从 Delivery Foundry 个人项目主仓运行")
+        require(authority(root) == root and personal(root),
+                "请从 Foundry 个人项目主仓运行")
         check_layout(root)
         return maintenance.manage(sys.modules[__name__], root, a.args, a.no_open)
     if cmd == "dashboard":
@@ -2410,7 +2494,7 @@ def main():
             view["localGuide"] = "未载入本机资料，不能推定回执齐全或继承其他人的验收。"
         if cmd == "audit":
             owner = authority(root)
-            c = read(owner / CONFIG)
+            c = read(config_path(owner))
             path = local(owner, c["checklist"])
             view["native"] = [
                 {
@@ -2427,7 +2511,7 @@ def main():
             view["catalogSize"] = len(view.pop("items"))
             if not view["main"]:
                 owner = authority(root)
-                source = local(owner, read(owner / CONFIG)["checklist"])
+                source = local(owner, read(config_path(owner))["checklist"])
                 if source.is_file():
                     view["scopeReview"] = {
                         "instruction": "先核页首决定和各节适用范围。对比仍可推进的候选，引用决定、未结原项和停止条件。不得按排列顺序或旧分树提示定优先级。",
@@ -2462,7 +2546,7 @@ def main():
         require(not (root / ".codex/delivery.json").exists(), "旧绑定尚未迁移，先备份并核对")
         if data.get("mode") == "personal":
             require(personal(root), "请先在个人目录准备 project.json 和需求原件")
-        if owner == "delivery":
+        if owner == "delivery" or personal(root):
             import maintenance
             maintenance.project_skills(sys.modules[__name__], root)
         ensure_ignored(root)
@@ -2470,7 +2554,8 @@ def main():
         check_layout(authority(root))
     with lock(shared(root)):
         if cmd == "detach":
-            require((root / CONFIG).is_file(), "未接入")
+            require(config_path(root).is_file(), "未接入")
+            require(config_path(root) != root / LOCAL_CONFIG, "本机个人绑定须先备份并迁出，不移除团队入口")
             entry = local(root, "AGENTS.md")
             text = entry.read_text()
             if personal(root):
@@ -2482,18 +2567,18 @@ def main():
                 atomic(entry, text.replace("\n" + generated + "\n", ""))
             else:
                 require(project_entry(text), "入口已变化")
-            local(root, CONFIG).unlink()
+            config_path(root).unlink()
             return "detached"
         d = json.loads(a.args[0]) if a.args else json.load(sys.stdin)
         if cmd == "bind":
             return bind(root, d)
-        require(local(authority(root), CONFIG).is_file(), "权威工作树未接入")
+        require(config_path(authority(root)).is_file(), "权威工作树未接入")
         if cmd in {"claim", "takeover", "release"}:
             return claim(root, cmd, d)
         if cmd == "record":
             return change(root, d)
         if cmd == "align":
-            c = read(root / CONFIG)
+            c = read(config_path(root))
             base = state(root) / "sources.json"
             require(
                 d["decision"] and d["stamp"] == scan(root)["stamp"],

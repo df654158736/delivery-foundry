@@ -1,11 +1,15 @@
-# Optional Codex lifecycle reminders
+# 可选的阶段提醒
 
-The default project workflow needs no hooks: goal-driven-development maintains actual stage state and consolidates historical records once at a requested outgoing handoff or explicit archive request. Receiving a handoff, ending a turn, resuming and compacting do not trigger archive. Install these optional reminders only if the project explicitly wants lifecycle reminders for meaningful stages. They do not define a second archive schedule or perform the semantic archive.
+常规开发按项目规则维护清单和证据即可。只有项目明确需要阶段提醒时才启用 Hook。它只记录本机临时标记，不读取对话或源码，不扫描 Git 修改，不执行归档。
 
-The portable starter deliberately uses only explicit stage markers and two events: resume/compact and Stop. It does not scan Git content or guess ownership by observing dirty changes; consequently there is no useful UserPromptSubmit callback in this minimal profile. It is not a replacement for a project's existing independently validated three-event hook.
+## 启用
 
-For a new project with an initialized Git repository, inspect `templates/hooks/stage.py` and `install_hooks.py`. Run `python3 install_hooks.py /path/to/git-root` to preview the bound command, then add `--apply` to create the two files only if neither exists. The generated command binds the exact local script; both the process and event cwd must resolve to that Git checkout, otherwise the script silently ignores it. This local config is checkout-specific: do not commit the absolute-path config or distribute it to other machines; regenerate for each checkout. Do not overwrite existing hook config. Use your Codex version's official project hook trust flow and verify actual activation independently; a script simulation is not proof of runtime trust. If not trusted or unsupported, leave them disabled and follow the AGENTS manual closure.
+1. 检查 [安装脚本](../install_hooks.py)、[阶段脚本](../templates/hooks/stage.py) 和目标项目已有配置。已有提醒机制时避免重复安装。
+2. 在框架根目录运行 `python3 install_hooks.py /path/to/git-root` 预览绑定命令。获准后加 `--apply`，仅在两个目标文件都不存在时创建。配置包含当前检出目录的绝对路径，留在本机。
+3. 通过当前客户端的项目信任流程确认启用。进程和事件的工作目录都必须匹配该 Git 检出目录。脚本模拟只能验证事件处理。客户端不支持或未信任时按项目规则手动收尾。
 
-Register only a meaningful stage in the main session using `python3 .codex/hooks/stage.py begin`. Once the actual stage closure is complete (including archive only when due under the agreed project policy), use `python3 .codex/hooks/stage.py seal`. Stop offers one continuation only for that explicitly registered session. Resume/compact may remind of pending work. If session identity is unavailable or ambiguous use manual closure. Normal unmarked turns are silent. Receipts are not business acceptance and never authorize other actions.
+## 使用
 
-This hook writes only a private per-user temporary marker, not the repository or Git index. It reads no transcript or source, and does not try to detect changes after a seal. Each stage must still be reviewed independently. Tests exercise script events; actual runtime behavior depends on the installed Codex version, project root and trust.
+主会话在有明确成果的阶段开始时运行 `python3 .codex/hooks/stage.py begin`。实际完成核对后运行 `python3 .codex/hooks/stage.py seal`。未标记的普通回合不提醒。恢复会话或压缩上下文时可提醒未完成工作，Stop 只为已登记会话提供一次继续机会。无法识别会话时手动核对。
+
+提醒不改变归档时机，不代替验收，也不授予权限。封存后若有新修改，独立核实影响范围。

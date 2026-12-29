@@ -5226,6 +5226,14 @@ render();
       .proof-notes,.proof-gap{border-radius:9px;background:#f0f6ff;padding:12px 15px;margin:10px 0}
       .proof-gap{background:#fff7e9;color:#814710}
       @media(max-width:760px){.proof-browser{display:block}.proof-menu{display:none}.proof-browser select{display:block;width:100%;margin:8px 0;padding:10px;border:1px solid #bbcce8;border-radius:8px}.proof-detail{height:auto;padding:12px}.proof-section>.spread{flex-wrap:wrap;gap:8px}}
+      .result-overview{margin:16px 0;border:1px solid #d6e3f2;border-radius:14px;overflow:hidden}
+      .result-overview>.spread{padding:16px 18px;background:#eef5ff;color:#113965}
+      .result-alert{padding:10px 18px;color:#982443;background:#fff3f4}
+      .result-group summary{padding:13px 18px;font-weight:700;cursor:pointer;border-top:1px solid #dce6f3}
+      .result-group small{margin-left:14px;font-weight:400}
+      .result-line{display:grid;grid-template-columns:6em minmax(140px,1fr) 2fr auto;align-items:center;gap:12px;padding:8px 18px;border-top:1px solid #edf1f6;line-height:1.55}
+      .result-line b{text-align:center}.result-line span{color:#465875;overflow-wrap:anywhere}
+      @media(max-width:760px){.result-line{grid-template-columns:6em 1fr}.result-line span,.result-line button{grid-column:1/-1}.result-group small{display:block;margin:6px 0}}
       .result-chart{margin:14px 0;display:flex;align-items:center;gap:24px;padding:17px 22px;border:1px solid #d6e3f2;border-radius:14px;background:linear-gradient(110deg,#f5faff,#fff 62%);color:#173554;flex-wrap:wrap}
       .result-chart .ring{width:106px;height:106px;display:grid;place-items:center;border-radius:50%}
       .ring>div{display:grid;place-content:center;text-align:center;background:#fff;width:82px;height:82px;border-radius:50%;font-size:12px}
@@ -5240,7 +5248,7 @@ render();
       .gap-links .mini{color:#834508;background:#fff3db;font-size:13px;white-space:normal;overflow-wrap:anywhere}
       .signoff{display:grid;gap:5px;padding:6px 0 6px 22px;border-left:1px solid #dce5ef}.signoff small{color:#536882}
       .verdict{display:inline-flex;align-items:center;justify-content:center;min-width:85px;font-size:14px;font-weight:700;color:white;border-radius:7px;padding:6px 9px;line-height:1.4;white-space:nowrap;flex:none}
-      .v0{background:#00765f}.v1{background:#a95100}.v2{background:#bb263e}.v3{background:#6044b2}.v4{background:#536784}
+      .v0{background:#00765f}.v5{background:#157347}.v1{background:#a95100}.v2{background:#bb263e}.v3{background:#6044b2}.v4,.v6{background:#536784}
       .proof-menu button{padding:10px;gap:6px}.proof-menu button>span:first-child{display:grid;gap:3px}
       .decision-line{display:flex;align-items:center;gap:10px;font-size:14px;margin-bottom:12px;flex-wrap:wrap}
       .proof-detail .decision-line strong{flex:1 1 230px}.criterion summary .grow{display:grid;gap:4px;overflow-wrap:anywhere}
@@ -5255,7 +5263,7 @@ render();
       .run-view select{display:none}.run-view select,.chooser select{padding:10px 12px;border:1px solid #c6d4ec;border-radius:8px;color:#183155;background:white;max-width:100%;font-size:14px}
       .run-detail,.work-summary{min-width:0;border:1px solid #dce5f1;border-radius:14px;padding:16px 20px;align-self:stretch}
       .result{display:inline-block;white-space:nowrap;font-size:13px;padding:4px 9px;border-radius:6px;background:#fff3dd;color:#8e5000}
-      .result[data-result="通过"]{background:#d8f7ed;color:#006353}.result[data-result="失败"]{background:#ffeaef;color:#aa1637}
+      .result[data-result="不纳入本次验收"]{background:#eef1f6;color:#46536d}.result[data-result="已修复"],.result[data-result="有条件通过"],.result[data-result="通过"]{background:#d8f7ed;color:#006353}.result[data-result="失败"]{background:#ffeaef;color:#aa1637}
       .run-detail .finding{font-size:15px;line-height:1.75;margin:12px 0}.finding b{margin-right:6px}
       .proof-state{padding:9px 12px;background:#f1f5fb;border-radius:8px;color:#425674}
       .run-detail summary{padding:12px 0;font-weight:600;color:#2454bf}.run-info{border-top:1px solid #e4ebf4}
@@ -5345,6 +5353,10 @@ render();
       .phase-steps summary{font-weight:600;color:#2655ad}
       .phase-steps .card-fields{background:#f6f9fd;border-radius:7px;padding:8px 10px;margin:8px 0}
       .phase-steps .card-fields>div{margin:5px 0}
+      .stage-choice{margin:16px 0;padding:16px 18px;border:1px solid #edcf90;border-radius:12px;background:#fff9ec;overflow-wrap:anywhere}
+      .stage-choice p, .stage-choice details{margin:8px 0}
+      .stage-choice small{color:#755921}
+      .stage-choice .actions{flex-wrap:wrap;margin-top:12px}
       .priorities{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}
       .priorities article{background:white;padding:16px;border:1px solid #dce4f0;border-top:3px solid #c68a24;border-radius:10px}
       .priorities article:nth-child(2){border-top-color:#cb5a48}
@@ -5384,6 +5396,18 @@ render();
       .journey button:focus-visible{outline-offset:-3px}
       .notice{flex-wrap:wrap}
       .priorities article{min-width:0;overflow-wrap:anywhere}
+      .agent-panel,.agent-proof{padding:20px;overflow-wrap:anywhere}
+      .agent-proof{margin:14px 0;background:#edf5ff;border-left:4px solid #2259cf;border-radius:10px}
+      .agent-panel .search{margin-top:16px;width:min(100%,440px)}
+      .agent-panel select{border:1px solid #cad9ee;border-radius:8px;background:white;padding:9px;color:#193868;font:inherit}
+      .agent-panel label{display:flex;align-items:center;gap:8px;cursor:pointer}
+      .agent-panel .actions{justify-content:flex-start;gap:22px;flex-wrap:wrap}
+      .agent-row{padding:14px;border-top:1px solid #dde6f2}
+      .agent-row summary{display:grid;grid-template-columns:80px 1fr minmax(80px,25%);gap:12px;cursor:pointer}
+      .agent-row summary b,.agent-row summary small{color:#2055ba}
+      .agent-row[open]{background:#f2f7ff}
+      .agent-row summary small,.agent-row summary span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+      .agent-panel input[type=checkbox]{width:auto;vertical-align:middle}
       </style>
   <body>
     <header>
@@ -5787,6 +5811,12 @@ render();
         tasks = d.tasks;
         threads = d.threads;
         for (const t of tasks) if (["已归档", "已撤回"].includes(t.state)) t.bin = "history";
+        if(d.agent && !routes.includes("matrix")){
+          routes.push("matrix","mapping");
+          pages.push("能力矩阵","资料映射");
+          navicons.push("layers","clipboard-check");
+          $("#logo").nextSibling.textContent=" Agent Foundry";
+        }
         $(".brand span").textContent = d.project;
         document.title = d.project + " · 需求管理";
         note("本机实时管理 · 保存直接更新项目文件，会话下轮按项目规则核对");
@@ -5853,12 +5883,13 @@ render();
           showModel(model);
           if(op==="signoff"||op==="accept"||op==="feedback"){
             if(location.hash==="#req/"+id+"/7"){
-              if(op==="signoff"||T(id).done===T(id).checks.length){detail(id);scrollTo(0,0);}
+              if(op==="signoff"||T(id).done===T(id).checks.length||(!canReview(T(id))&&!pendingItems(T(id)).length)){detail(id);scrollTo(0,0);}
               else focusReview();
             }
             announce(op==="signoff"?"验收结论已保存，未发布或归档":op==="feedback"?"已关联整改意见，下轮接续可见":"本项已确认");
             return;
           }
+          if (op==="stageDecision") return announce("阶段交付决定已保存，原验收和发布状态未变");
           if (fields.key && document.querySelector(".chooser")) locateChoice(fields.key,false);
           if (op === "create") detail(result.id);
           const task = T(id);
@@ -6003,14 +6034,14 @@ render();
         if(!groups.length)return "";
         return '<section class="environment-cards">'+groups.map(([name,g],i)=>{
           const status=g.failed?"danger":g.passed===g.total?"complete":g.unverified===g.total?"waiting":"partial";
-          const result=[g.failed&&g.failed+" 组失败",g.partial&&g.partial+" 组部分通过",g.unverified&&g.unverified+" 组未验证"].filter(Boolean).join(" · ");
+          const result=[g.conditional&&g.conditional+" 组有条件通过",g.failed&&g.failed+" 组失败",g.partial&&g.partial+" 组部分通过",g.coveredPart&&g.coveredPart+" 组部分覆盖",g.unverified&&g.unverified+" 组未验证"].filter(Boolean).join(" · ");
           return '<button data-env="'+i+'" class="'+status+'" onclick="showEnvironment('+i+')"><strong>'+esc(name)+' ↗</strong><span>已取证 <b>'+g.documented+' / '+g.total+'</b>　通过 <b>'+g.passed+' / '+g.total+'</b></span><small>'+(result|| (status==="complete"?"验证通过":"待核对"))+'　·　本轮 '+g.images+' 张截图</small></button>';
         }).join("")+'</section>';
       }
       function showEnvironment(index) {
         const root=document.querySelector(".run-view"), t=T(root.dataset.task);
         const label=Object.keys(t.environments)[index];
-        const matches=t.trials.map(([name])=>!researchRow(t,name)&&name.split(" · ")[0]===label);
+        const matches=t.trials.map(([name])=>formalRow(t,name)&&trialEnvironment(t,name)===label);
         const reset=root.dataset.group===String(index);
         root.dataset.group=reset?"":String(index);
         document.querySelectorAll("[data-env]").forEach(b=>b.setAttribute("aria-pressed",String(!reset&&Number(b.dataset.env)===index)));
@@ -6081,12 +6112,12 @@ render();
         const card=t.cards?.["trial"+index]||[];
         modal("实机验收记录",
           '<label>环境与验证范围<input name="name" required '+(name?"readonly":"")+' value="'+esc(name)+'"></label><label>实测结果<select name="status">'+["未验证","待复验","部分通过","失败","通过"].map(x=>'<option '+(x===status?"selected":"")+'>'+x+'</option>').join("")+
-          '</select></label>'+labels.trial.map((label,j)=>'<label>'+label+'<input required name="field'+j+'" maxlength="1200" value="'+esc(card[j]||"")+'"></label>').join("")+'<label>实际结果或未验原因<input required name="detail" value="'+esc(detail)+'"></label><label>证据名称或编号<input name="source" value="'+esc(source)+'"></label><label>下一步<input required name="next" value="'+esc(t.next)+'"></label><small>通过须附本轮 delivery trial 回执。无法安全取证请选待复验或失败，依据中写「缺图：具体原因」。</small>',
+          '</select></label>'+labels.trial.map((label,j)=>'<label>'+label+'<input required name="field'+j+'" maxlength="1200" value="'+esc(card[j]||"")+'"></label>').join("")+'<label>实际结果或未验原因<input required name="detail" value="'+esc(detail)+'"></label><label>证据名称或编号<input name="source" value="'+esc(source)+'"></label><label>下一步<input required name="next" value="'+esc(t.next)+'"></label><small>通过须附本轮回执。只补引用请保留原依据和结论。工具异常单列，不能据此判业务失败。</small>',
           "保存实测",o=>{const trials=t.trials.slice();trials[index]=[o.name.trim(),o.status,o.detail.trim(),o.source.trim()];save("update",id,{trials,cards:[["trial",index,o.field0,o.field1,o.field2]],next:o.next})});
       }
       // A focus changes presentation only. Never infer acceptance from counts.
       function ownerFocus(t) {
-        const plan=t.phases||[], trials=(t.trials||[]).filter(r=>!Object.hasOwn(t.research||{},r[0]));
+        const plan=t.phases||[], trials=formalRows(t);
         if(t.bin || ["已完成","已归档","已撤回"].includes(t.state))return "交付记录";
         if(["暂停","阻塞","待发布"].includes(t.state))return t.state;
         if(t.state==="待确认" && t.review?.previousReview)return "核对当前进展";
@@ -6101,18 +6132,49 @@ render();
         return "开发实施";
       }
       const researchRow=(t,name)=>Object.hasOwn(t.research||{},name);
-      const formalRows=t=>(t.trials||[]).filter(row=>!researchRow(t,row[0]));
+      const formalRow=(t,name)=>!researchRow(t,name)&&!Object.hasOwn(t.trialHistory||{},name);
+      const formalRows=t=>(t.trials||[]).filter(row=>formalRow(t,row[0]));
+      const trialState=(t,name,raw)=>t.trialHistory?.[name]?.status||t.trialCoverage?.[name]?.status||t.trialConditions?.[name]?.status||raw;
+      function addTrialRef(id,index) {
+        modal("补充证据引用",'<label>脱敏报告、日志或核数记录的定位<input required name="ref" maxlength="1200"></label><small>保留原结果和回执，补充引用不改变验收状态。</small>',
+          "保存引用",o=>save("update",id,{trialRefs:[[index+1,o.ref.trim()]]}));
+      }
+      function conditionNote(c) {
+        if(!c)return "";
+        return '<p><b class="result" data-result="有条件通过">有条件通过</b> '+esc(c.scope)+
+          ' · 负责人同意暂缓，原实测为部分通过。'+esc(c.resume)+'</p>'+
+          (c.remaining?'<p><b>仍需验证</b> '+esc(c.remaining)+'</p>':"");
+      }
+      function coverageNote(t,name,jump=false) {
+        const c=t.trialCoverage?.[name]||t.trialHistory?.[name];
+        if(!c?.sources)return "";
+        const refs=c.sources.map(n=>{
+          const i=t.trials.findIndex(r=>r[0]===n);
+          return jump?btn("查看第 "+(i+1)+" 组","selectTrial('"+t.id+"',"+i+")","plain"):esc("第 "+(i+1)+" 组");
+        });
+        return '<div class="proof-notes"><b>已有依据 · '+refs.join("、")+'</b><p>'+esc(c.reason)+'</p>'+
+          (c.remaining?'<p><b>仍需验证</b> '+esc(c.remaining)+'</p>':"")+'</div>';
+      }
       function trialPanel(t,selected) {
-        const [name,state,result,source]=t.trials[selected];
+        const [name,raw,result,source]=t.trials[selected], state=trialState(t,name,raw);
         const shots=(t.screens||[]).filter(s=>s.environment===name);
-        const status=t.trialEvidence?.[selected]||"未核对截图";
-        const editable=!researchRow(t,name) && !t.bin && !["已完成","已归档","已撤回"].includes(t.state);
+        const status=t.trialEvidence?.[selected]||"未核对证据";
+        const origin=t.trialOrigins?.[name], target=t.trialTargets?.[name], past=t.trialHistory?.[name];
+        const follow=past?.target?t.trials.findIndex(r=>r[0]===past.target):-1;
+        const editable=formalRow(t,name) && !t.bin && !["已完成","已归档","已撤回"].includes(t.state);
         const missing=t.finish?.gaps.find(g=>g.number===selected+1)?.reasons.filter(x=>x!==state && x!==status)||[];
-        return '<div class="spread"><h3>'+esc(name)+'</h3>'+(editable?btn("更新实测","trialEdit('"+t.id+"',"+selected+")","plain"):"")+'</div>'+
+        return '<div class="spread"><h3>'+esc(trialCaption(t,name))+'</h3>'+(editable?btn("更新实测","trialEdit('"+t.id+"',"+selected+")","plain"):"")+'</div>'+
+          (editable&&state!=="未验证"?btn("补充引用","addTrialRef('"+t.id+"',"+selected+")","mini"):"")+
           (researchRow(t,name)?'<p>开发前调研 · 不计验收　'+esc(t.research[name])+'</p>':"")+
-          '<p class="finding"><b class="result" data-result="'+esc(state)+'">'+esc(state)+'</b> '+esc(result)+'</p>'+
+          '<p class="finding"><b class="result" data-result="'+esc(state)+'">'+esc(state)+'</b> '+esc(past?past.reason:result)+'</p>'+
+          (past?'<p>原记录 · '+esc(raw)+'　'+esc(result)+'</p>'+(follow>=0?btn("查看第 "+(follow+1)+" 组复验","selectTrial('"+t.id+"',"+follow+")","plain"):""):"")+
+          coverageNote(t,name,true)+conditionNote(t.trialConditions?.[name])+
           '<div class="proof-state">取证进度 · '+esc([status,...missing].join(" · "))+'</div>'+
-          (shots.length?'<details class="local-shots"><summary>查看该环境留图 · '+shots.length+' 张</summary><small>按环境汇集，包含历史记录。请核对操作和时间，留图不代表本轮通过。</small>'+gallery({...t,screens:shots})+'</details>':'')+
+          (target?'<p>被测版本 · '+esc(target[0])+'　依据 · '+esc(target[1])+'</p>':origin?'<p>被测版本未单独登记，工作树仅表示取证位置。</p>':"")+
+          (origin?'<p>取证工作树 · '+esc([origin.branch||"HEAD",origin.head?.slice(0,10),origin.tree?.slice(0,8),origin.dirty?"有未提交改动":""].filter(Boolean).join(" · "))+'</p>':"")+
+          (t.currentImages?.[name]?.file?'<p>本轮文件 · '+esc(t.currentImages[name].file)+'</p>':"")+
+          (t.trialRefs?.[selected+1]||[]).map(ref=>'<p>补充引用 · '+esc(ref)+'</p>').join("")+
+          (shots.length?'<details class="local-shots"><summary>查看'+(t.trialEnvironments?"该场景":"该环境")+'留图 · '+shots.length+' 张</summary><small>按'+(t.trialEnvironments?"场景":"环境")+'汇集，包含历史记录。请核对操作和时间，留图不代表本轮通过。</small>'+gallery({...t,screens:shots})+'</details>':'')+
           '<details class="run-info"><summary>版本、操作与依据</summary>'+fieldsFor(t,"trial",selected)+(source?'<p>'+esc(source)+'</p>':"")+cardButton(t,"trial",selected)+'</details>';
       }
       // Reserve only the visible part of the old panel before shorter content replaces it.
@@ -6136,14 +6198,14 @@ render();
             notes:steps.filter(x=>x[2]),remaining:steps.filter(x=>!x[0]),runs:[],images:0};
         });
         (t.trials||[]).forEach(([name,state,result],i)=>{
-          if(researchRow(t,name))return;
+          if(!formalRow(t,name))return;
           const proof=t.currentImages?.[name], parts=name.split(" · "), label=parts.slice(1).join(" · ");
           const match=proof?items.filter(x=>x.standard===proof.standard):
             label?items.filter(x=>x.title===label):[];
           if(match.length!==1)return;
           const shots=proof?shotsFor(t,proof.standard).filter(s=>s.environment===name&&s.run===proof.run&&proof.images.includes(s.key)):[];
           match[0].images+=shots.length;
-          match[0].runs.push({name,state,result,shots,status:t.trialEvidence?.[i]});
+          match[0].runs.push({name,state:trialState(t,name,state),condition:t.trialConditions?.[name],result,shots,file:proof?.file,refs:t.trialRefs?.[i+1],status:t.trialEvidence?.[i]});
         });
         for(const item of items){
           const current=new Set(item.runs.flatMap(r=>r.shots));
@@ -6154,58 +6216,115 @@ render();
       const selectedEnv=new Map(), selectedProof=new Map();
       const outcomes=[
         ["通过","✓","#00856d"],["部分通过","◐","#db8100"],
-        ["失败","×","#d6374b"],["待复验","↻","#7054cc"],["未验证","○","#8393aa"]
+        ["失败","×","#d6374b"],["待复验","↻","#7054cc"],["未验证","○","#8393aa"],["有条件通过","✓","#239568"],["未安排","–","#8393aa"]
       ];
-      function currentEnv(t) {
+      // A display group never replaces the full trial identifier used for evidence.
+      const allEnvironments="全部环境";
+      function trialEnvironment(t,name) {
+        return t.trialEnvironments?.[name] || name?.split(" · ")[0];
+      }
+      function trialCaption(t,name) {
+        const label=t.trialEnvironments?.[name];
+        return label ? label+"　·　原记录「"+name.split(" · ")[0]+"」" : name;
+      }
+      function environmentOptions(t) {
         const names=Object.keys(t.environments||{});
+        return t.trialEnvironments && names.length ? [allEnvironments,...names] : names;
+      }
+      function inEnvironment(t,name,env) {
+        return (t.trialEnvironments && env===allEnvironments) || trialEnvironment(t,name)===env;
+      }
+      function currentEnv(t) {
+        const names=environmentOptions(t);
         return names.includes(selectedEnv.get(t.id))?selectedEnv.get(t.id):names[0];
+      }
+      function hasTrialProof(r) {
+        return r.status==="已核对文件摘要" ? !!r.file : r.status==="已留现场截图" && r.shots.length>0;
       }
       function verdict(t,item) {
         const env=currentEnv(t);
-        const rows=item.runs.filter(r=>r.name.split(" · ")[0]===env);
+        const rows=item.runs.filter(r=>inEnvironment(t,r.name,env));
         const other=item.runs.filter(r=>!rows.includes(r));
         const checked=t.checks[item.index][0];
-        const passed=rows.filter(r=>r.state==="通过"&&r.status==="已留现场截图"&&r.shots.length);
-        const code=rows.some(r=>r.state==="失败")?2:
+        const passed=rows.filter(r=>["通过","有条件通过"].includes(r.state)&&hasTrialProof(r));
+        const code=t.trialEnvironments && env!==allEnvironments && !rows.length?6:
+          rows.some(r=>r.state==="失败")?2:
           !rows.length||rows.every(r=>r.state==="未验证")?4:
-          rows.some(r=>r.state==="待复验"||r.state==="通过"&&!passed.includes(r))?3:
-          passed.length===rows.length?0:1;
+          rows.some(r=>r.state==="待复验"||["通过","有条件通过"].includes(r.state)&&!passed.includes(r))?3:
+          passed.length===rows.length?(passed.some(r=>r.state==="有条件通过")?5:0):1;
         const gap=item.remaining.map(x=>x[1]).find(text=>rows.some(r=>r.result.includes(text)));
         const line=[
           "实测通过"+(checked?"，主项已勾选。":"，业务验收尚未确认。"),
           gap||"尚未完整验证，请核对本环境的实测说明。","实测失败，请核对失败记录后复验。",
-          "结果或现场证据仍需复核。",rows.length?"本环境尚未验证。":"本项尚无可核对的关联实测。"
+          "结果或现场证据仍需复核。",rows.length?"本环境尚未验证。":"本项尚无可核对的关联实测。","负责人已暂缓指定条件，本项不阻塞交付，保留补验安排。",
+          "此环境未安排该主项，不计入当前环境的实测分母。"
         ][code];
-        const pending=rows.filter(r=>!r.shots.length&&r.status&&r.state!=="未验证").map(r=>r.status);
+        const pending=rows.filter(r=>!hasTrialProof(r)&&r.status&&r.state!=="未验证"&&r.state!=="部分覆盖").map(r=>r.status);
         return {code,rows,other,checked,line:pending.length?line+"　"+[...new Set(pending)].join("、"):line,env};
       }
       function mark(code) {
         const [label,symbol]=outcomes[code];
         return '<span class="verdict v'+code+'">'+symbol+' '+label+'</span>';
       }
+      function acknowledgeResult(id,index) {
+        const x=T(id).results[index];
+        modal(x.confirmed?"撤销分项确认":"确认此项范围",'<strong>'+esc(x.title)+'</strong><p>'+esc(x.note)+'</p><small>仅记录本项意见，原主项及整体签收保持不变。</small>',x.confirmed?"撤销确认":"确认此项",()=>save("update",id,{resultAck:index}));
+      }
+      function resultOverview(t) {
+        if(!t.results?.length)return "";
+        const core=t.results.filter(x=>x.kind==="核心业务");
+        const count=(rows,state)=>rows.filter(x=>x.state===state).length;
+        const alerts=t.results.filter(x=>["未达标","待取舍","待复核"].includes(x.state));
+        const missing=t.checks.filter((_,i)=>!t.results.some(x=>x.check===i+1)).length;
+        const groups=["核心业务","技术验证","专项场景"].map(kind=>{
+          const rows=t.results.filter(x=>x.kind===kind);
+          if(!rows.length)return "";
+          const stats=["已验证","部分验证","未达标","待验证","待复核","待取舍"].filter(s=>count(rows,s)).map(s=>s+" "+count(rows,s)).join("　");
+          return '<details class="result-group" '+(kind==="核心业务"?"open":"")+'><summary>'+kind+' · '+rows.length+' 项 <small>'+stats+'</small></summary>'+
+            rows.map(x=>'<div class="result-line"><b class="result" data-result="'+({"已验证":"通过","未达标":"失败","待验证":"未验证"}[x.state]||"部分通过")+'">'+esc(x.state)+'</b><strong>'+esc(x.title)+'</strong><span>'+
+              (x.state==="待复核"?"依据已变化 · 原记录　":"")+esc(x.note)+'</span>'+
+              '<div>'+(x.kind==="核心业务"&&x.state==="已验证"&&!t.bin&&!t.signoff&&["进行中","待复验","待验收","阻塞"].includes(t.state)?btn(x.confirmed?"✓ 已确认":"确认此项","acknowledgeResult('"+t.id+"',"+t.results.indexOf(x)+")","mini"):"")+
+              (x.check&&x.trial?btn("主项 "+x.check+" · 第 "+x.trial+" 组","locateProof("+(x.check-1)+")","plain"):"请核对原件")+'</div></div>').join("")+'</details>';
+        }).join("");
+        return '<section class="result-overview"><div class="spread"><h3>核心业务已验证 '+count(core,"已验证")+' / '+core.length+'</h3><small>全部环境 · 按列明范围统计，样本不代表全量，原验收标准和签收独立保留</small></div>'+
+          (alerts.length?'<div class="result-alert">'+alerts.map(x=>esc(x.state+" · "+x.title)).join("　")+'</div>':"")+
+          (missing?'<p>还有 '+missing+' 个原主项未分列，请核对原清单。</p>':"")+groups+'</section>';
+      }
       function resultChart(t,items) {
-        const names=Object.keys(t.environments||{});
+        const names=environmentOptions(t);
         if(!items.length||!names.length)return "";
         const counts=outcomes.map(()=>0),env=currentEnv(t);
         for(const item of items)counts[verdict(t,item).code]++;
+        const total=items.length-counts[6];
+        const groups=Object.entries(t.environments).filter(([label])=>env===allEnvironments || label===env);
+        const sum=key=>groups.reduce((n,[,g])=>n+(g[key]||0),0);
+        const coverage=t.trialEnvironments?'<small>实测组通过 '+sum("passed")+' / '+sum("total")+
+          '　部分通过 '+sum("partial")+(sum("coveredPart")?'　部分覆盖 '+sum("coveredPart"):"")+'　失败 '+sum("failed")+'　未验证 '+sum("unverified")+
+          (counts[6]?'　另有 '+counts[6]+' 个主项未安排在本环境':'')+'</small>':"";
         let offset=0;
-        const slices=outcomes.map(([,symbol,color],i)=>{
-          const start=offset;offset+=100*counts[i]/items.length;
+        const slices=outcomes.slice(0,6).map(([,symbol,color],i)=>{
+          const start=offset;offset+=100*counts[i]/Math.max(1,total);
           return color+" "+start+"% "+offset+"%";
         }).join(",");
-        const conclusion=["实测通过 "+counts[0]+" 项",...outcomes.slice(1).flatMap(([label],i)=>counts[i+1]?[counts[i+1]+" 项"+label]:[])].join("，");
-        const unmatched=(t.trials||[]).filter(([name])=>!researchRow(t,name)&&name.split(" · ")[0]===env&&!items.some(item=>item.runs.some(r=>r.name===name)));
-        const labels=outcomes.map(([label,,color],i)=>'<span><i style="background:'+color+'"></i>'+label+' <b>'+counts[i]+'</b></span>').join("");
+        const conclusion=["实测通过 "+counts[0]+" 项",...outcomes.slice(1,6).flatMap(([label],i)=>counts[i+1]?[counts[i+1]+" 项"+label]:[])].join("，");
+        const unmatched=(t.trials||[]).filter(([name])=>formalRow(t,name)&&inEnvironment(t,name,env)&&!items.some(item=>item.runs.some(r=>r.name===name)));
+        const labels=outcomes.slice(0,6).map(([label,,color],i)=>i===5&&!counts[i]?"":'<span><i style="background:'+color+'"></i>'+label+' <b>'+counts[i]+'</b></span>').join("");
         const open=items.filter(x=>[1,2,3].includes(verdict(t,x).code));
         const selector='<select aria-label="统计环境" onchange="selectedEnv.set(\''+t.id+'\',this.value);render()">'+names.map(n=>'<option '+(n===env?'selected':'')+'>'+esc(n)+'</option>').join("")+'</select>';
-        return '<section class="result-chart"><div class="ring" aria-hidden="true" style="background:conic-gradient('+slices+')"><div><b>'+counts[0]+'/'+items.length+'</b>实测通过</div></div>'+
+        const chart='<section class="result-chart"><div class="ring" aria-hidden="true" style="background:conic-gradient('+slices+')"><div><b>'+(counts[0]+counts[5])+'/'+total+'</b>实测通过</div></div>'+
           '<div class="grow"><div class="summary-title">'+selector+'<strong>'+conclusion+'</strong></div>'+
-          '<div class="chart-legend">'+labels+'</div>'+
+          '<div class="chart-legend">'+labels+'</div>'+coverage+
           (unmatched.length?'<small>另有 '+unmatched.length+' 条记录未能匹配验收项，未计入统计，请查看环境明细。</small>':"")+
           (open.length?'<div class="gap-links">需跟进 '+open.map(x=>btn(esc(x.title),"locateProof("+x.index+")","mini")).join("")+'</div>':"")+
           '</div><div class="signoff"><b>业务验收</b><strong>'+t.done+' / '+items.length+'</strong><small>按主项勾选统计，实测不自动勾选</small></div></section>';
+        return t.results?.length?resultOverview(t)+'<details class="fold" '+(env===allEnvironments?"":"open")+'><summary>原主项统计、实测组及环境筛选 · '+esc(env)+'</summary>'+chart+'</details>':chart;
       }
       function locateProof(index) {
+        if(!document.querySelector(".criterion,.proof-browser")){
+          const id=location.hash.split("/")[1];
+          window.addEventListener("hashchange",()=>requestAnimationFrame(()=>{if(document.querySelector(".criterion"))locateProof(index)}),{once:true});
+          detail(id,0);return;
+        }
         const item=document.querySelectorAll(".criterion")[index];
         if(item){item.open=true;item.scrollIntoView({block:"start"});return}
         pickProof(index);
@@ -6215,14 +6334,17 @@ render();
       function itemDetail(t,item) {
         const {rows,other,line,code,env}=verdict(t,item);
         const note=(text)=>esc(text.replace(/^\[实机 [a-f0-9]+\]\s*/,""));
-        const show=list=>list.map(r=>'<article class="proof-run"><div class="spread"><strong>'+esc(r.name)+'</strong><b class="result" data-result="'+esc(r.state)+'">'+esc(r.state==="通过"&&(!r.shots.length||r.status!=="已留现场截图")?"待复验":r.state)+'</b></div>'+
+        const show=list=>list.map(r=>'<article class="proof-run"><div class="spread"><strong>'+esc(trialCaption(t,r.name))+'</strong><b class="result" data-result="'+esc(r.state)+'">'+esc(r.state==="通过"&&!hasTrialProof(r)?"待复验":r.state)+'</b></div>'+
+          coverageNote(t,r.name)+conditionNote(r.condition)+
           (r.status==="脚本失败，已留现场截图"?'<strong>脚本失败 · 已保留现场</strong>':"")+
+          (r.file?'<p>本轮文件 · '+esc(r.file)+'</p>':"")+
+          (r.refs||[]).map(ref=>'<p>补充引用 · '+esc(ref)+'</p>').join("")+
           (r.shots.length?'<p>'+esc(r.result)+'</p>'+gallery({...t,screens:r.shots},item.standard):
             '<p>'+esc(r.result)+'</p>')+'</article>').join("");
         const shown=show(rows);
         return '<h3>'+esc(item.title)+'</h3>'+
           (env?'<div class="decision-line">'+mark(code)+'<strong>'+esc(env)+' · '+esc(line)+'</strong></div>':"")+shown+
-          (other.length?'<details class="comparisons"><summary>其他环境对照 · '+other.map(r=>esc(r.name.split(" · ")[0])+' '+esc(r.state)).join("、")+'</summary>'+show(other)+'</details>':"")+
+          (other.length?'<details class="comparisons"><summary>其他环境对照 · '+other.map(r=>esc(trialEnvironment(t,r.name))+' '+esc(r.state)).join("、")+'</summary>'+show(other)+'</details>':"")+
           (item.notes.length?'<section class="proof-notes"><strong>步骤与依据</strong>'+item.notes.map(([done,step,source])=>'<p><b>'+(done?"已记录":"待核对")+' · '+esc(step)+'</b><br>'+note(source)+'</p>').join("")+'</section>':"")+
           (item.other.length?'<details><summary>其他关联截图 · '+item.other.length+' 张（历史或未核实）</summary>'+gallery({...t,screens:item.other},item.standard)+'</details>':"")+
           (!shown&&!other.length&&!item.notes.length?'<p class="muted">暂无已关联的验证依据</p>':"")+
@@ -6247,11 +6369,15 @@ render();
         const items=proofItems(t);
         if(!items.length)return "";
         const first=items.findIndex(x=>x.images), next=items.findIndex(x=>x.notes.length);
-        const selected=items[selectedProof.get(t.id)]?selectedProof.get(t.id):first>=0?first:Math.max(0,next);
         const status=x=>verdict(t,x);
+        let selected=items[selectedProof.get(t.id)]?selectedProof.get(t.id):first>=0?first:Math.max(0,next);
+        if(t.trialEnvironments && status(items[selected]).code===6)
+          selected=Math.max(0,items.findIndex(x=>status(x).rows.length));
         const subtitle=x=>{
-          const {rows}=status(x);
+          const {rows,code}=status(x);
+          if(code===6)return "不计入本环境";
           const n=rows.reduce((sum,r)=>sum+r.shots.length,0);
+          if(!n&&rows.some(r=>r.file))return "有文件证据";
           if(!n&&rows.some(r=>r.state!=="未验证"))return "本轮待核对";
           return n?n+" 张现场图":x.notes.length?x.notes.length+" 条步骤依据":x.other.length?"有历史留图":"待补证据";
         };
@@ -6266,17 +6392,18 @@ render();
         const trials=t.trials||[], closed=ownerFocus(t)==="交付记录";
         const previous=document.querySelector(".run-view")?.dataset;
         const retained=previous?.task===t.id?trials.findIndex(x=>x[0]===previous.name):-1;
-        const first=trials.findIndex(x=>!researchRow(t,x[0])&&x[1]==="失败");
-        const gap=trials.findIndex((x,i)=>!researchRow(t,x[0])&&(x[1]!=="通过"||t.finish?.gaps.some(g=>g.number===i+1)));
-        const selected=retained>=0&&!researchRow(t,trials[retained][0])?retained:first>=0?first:gap>=0?gap:Math.max(0,trials.findIndex(x=>!researchRow(t,x[0])));
+        const first=trials.findIndex(x=>formalRow(t,x[0])&&x[1]==="失败");
+        const gap=trials.findIndex((x,i)=>formalRow(t,x[0])&&((x[1]!=="通过"&&t.trialConditions?.[x[0]]?.status!=="有条件通过")||t.finish?.gaps.some(g=>g.number===i+1)));
+        const selected=retained>=0&&!researchRow(t,trials[retained][0])?retained:first>=0?first:gap>=0?gap:Math.max(0,trials.findIndex(x=>formalRow(t,x[0])));
         const failures=formalRows(t).filter(x=>x[1]==="失败").length;
-        const details=[failures?failures+" 组失败":"",t.finish?.gaps.length?"按环境核对，取证不代表通过":""].filter(Boolean);
+        const past=Object.values(t.trialHistory||{}), fixes=past.filter(x=>x.target).length,covered=past.filter(x=>x.sources).length;
+        const details=[past.length?"本次 "+formalRows(t).length+" 组":"",fixes?fixes+" 组已修复":"",covered?covered+" 组已覆盖":"",past.length>fixes+covered?(past.length-fixes-covered)+" 组不纳入本次验收":"",failures?failures+" 组失败":"",t.finish?.gaps.length?"按环境核对，取证不代表通过":""].filter(Boolean);
         const call="selectTrial('"+t.id+"',";
-        const menu=trials.map(([name,state],i)=>'<button '+(formalRows(t).length&&researchRow(t,name)?"hidden ":"")+'aria-pressed="'+(selected===i)+'" onclick="'+call+i+')"><span>'+esc((researchRow(t,name)?'调研 · ':'')+name)+'<small>'+esc(t.trialEvidence?.[i]||"未核对截图")+'</small></span><b class="result" data-result="'+esc(state)+'">'+esc(state)+'</b></button>').join("");
+        const menu=trials.map(([name,raw],i)=>{const state=trialState(t,name,raw);return '<button '+(formalRows(t).length&&researchRow(t,name)?"hidden ":"")+'aria-pressed="'+(selected===i)+'" onclick="'+call+i+')"><span>'+esc((researchRow(t,name)?'调研 · ':'')+trialCaption(t,name))+'<small>'+esc(t.trialHistory?.[name]?'历史记录 · 原'+raw:t.trialEvidence?.[i]||"未核对证据")+'</small></span><b class="result" data-result="'+esc(state)+'">'+esc(state)+'</b></button>'}).join("");
         return '<section class="runs"><div class="spread"><h3>实机验收记录 <small>'+esc(details.join(" · ")||t.finish?.conclusion||"待核对")+'</small></h3><div class="actions">'+
           btn("全部证据与历史留图",go(t.id,3),"plain")+
           (closed?"":btn("新增实测","trialEdit('"+t.id+"',"+trials.length+")","mini"))+'</div></div>'+
-          environmentCards(t)+(trials.length?'<div class="run-view" data-task="'+esc(t.id)+'" data-name="'+esc(trials[selected][0])+'"><div class="run-list">'+menu+'</div><select aria-label="切换实测记录" onchange="'+call+'Number(this.value))">'+trials.map(([name,state],i)=>'<option '+(formalRows(t).length&&researchRow(t,name)?"hidden ":"")+'value="'+i+'" '+(selected===i?"selected":"")+'>'+esc((researchRow(t,name)?"调研 · ":"")+state+" · "+name)+'</option>').join("")+'</select>'+
+          environmentCards(t)+(trials.length?'<div class="run-view" data-task="'+esc(t.id)+'" data-name="'+esc(trials[selected][0])+'"><div class="run-list">'+menu+'</div><select aria-label="切换实测记录" onchange="'+call+'Number(this.value))">'+trials.map(([name,state],i)=>'<option '+(formalRows(t).length&&researchRow(t,name)?"hidden ":"")+'value="'+i+'" '+(selected===i?"selected":"")+'>'+esc((researchRow(t,name)?"调研 · ":"")+trialState(t,name,state)+" · "+name)+'</option>').join("")+'</select>'+
           '<section class="run-detail" aria-live="polite">'+trials.map((_,i)=>
             '<div class="run-entry"'+(i===selected?"":" inert")+'>'+trialPanel(t,i)+'</div>').join("")+'</section></div>':'<p>尚无实测记录，未据此判断通过。</p>')+'</section>';
       }
@@ -6296,7 +6423,7 @@ render();
         const groups=Object.values(t.environments||{});
         if(!groups.length)return "未登记";
         if(groups.length===1)return groups[0].passed+" / "+groups[0].total+" 组通过";
-        return groups.length+" 个环境 · "+groups.filter(g=>g.passed===g.total).length+" 个全部通过";
+        return groups.reduce((n,g)=>n+g.passed,0)+" / "+groups.reduce((n,g)=>n+g.total,0)+" 组通过 · "+groups.length+" 个环境";
       }
       function phaseSummary(t) {
         if(t.completion)return "开发完成 · "+esc(ownerFocus(t))+"<br>下一步 · ";
@@ -6364,7 +6491,7 @@ render();
           <span class="state-label ${ok?"met":""}">${ok?"业务已勾选":"业务未确认"}</span>
           </summary>${fieldsFor(t,"acceptance",i)}${live?cardButton(t,"acceptance",i):""}<div class="item">
           ${t.feedback?.some(x=>x.item===i+1)?'<strong class="redtext">待整改复核 · '+esc(t.feedback.find(x=>x.item===i+1).message)+'</strong>':""}
-          <label class="grow"><input type="checkbox" ${ok?"checked":""} ${live&&!t.feedback?.some(x=>x.item===i+1)?"":"disabled"} onchange="save('toggle',${id},{index:${i},checked:this.checked})"><span>验收标准 · ${esc(standard)}</span></label>
+          <label class="grow"><input type="checkbox" ${ok?"checked":""} ${live&&(ok||!t.trials?.length||mayReview(t,i))&&!t.feedback?.some(x=>x.item===i+1)?"":"disabled"} onchange="save('toggle',${id},{index:${i},checked:this.checked})"><span>验收标准 · ${esc(standard)}</span></label>
           ${live ? btn(I("plus",15)+"子项","stepEdit("+args+",-1)","mini")+btn(I("pencil",15)+"编辑","checkEdit("+args+")","mini")+btn(I("trash-2",15)+"移除","drop("+args+")","mini") : ""}
           </div>${gallery(t,standard)}${children}</details>`;
       }
@@ -6474,6 +6601,9 @@ render();
         section.scrollIntoView({block:"nearest"});
       }
       const reviewAt=new Map();
+      const readyItems=t=>t.bin?[]:(t.finish?.reviewableItems||[]);
+      const pendingItems=t=>readyItems(t).filter(n=>!t.checks[n-1][0]);
+      const mayReview=(t,i)=>canReview(t)||readyItems(t).includes(i+1);
       function canReview(t){
         return !t.bin && t.state==="待验收" && !pending(t).length && !t.completionStale &&
           t.phases.every(p=>p[1]==="已完成") && (!t.trials.length||t.finish?.ready);
@@ -6555,8 +6685,8 @@ render();
             ? failed + " 组失败"
             : runs.length
               ? verificationSummary(t)
-              : "暂无记录",
-          t.done + " / " + t.checks.length + " 已确认",
+              : d.agent && t.owner?.outcome ? "查看验证摘要" : "暂无记录",
+          (t.results?.length?"原主项 ":"")+t.done + " / " + t.checks.length + " 已确认",
           t.signoff ? "查看签收" : done[4] ? "交付记录" : "待交付",
         ];
         return (
@@ -6596,9 +6726,9 @@ render();
       function priorities() {
         const a = active(),
           groups = [
-            ["待决定", (t) => pending(t).length, "项"],
-            ["实测失败", (t) => formalRows(t).filter((x) => x[1] === "失败").length, "组"],
-            ["待业务验收", (t) => (canReview(t) ? t.checks.length - t.done : 0), "项"],
+            ["待决定", (t) => pending(t).length + Number(needsChoice(t)), "项"],
+            [d.agent?"正式实测失败":"实测失败", (t) => formalRows(t).filter((x) => x[1] === "失败").length, "组"],
+            ["待业务验收", (t) => (canReview(t) ? t.checks.length - t.done : pendingItems(t).length), "项"],
             ["已完成", (t) => +(t.state === "已完成"), "个需求"],
           ];
         return (
@@ -6630,7 +6760,7 @@ render();
           const item = proofItems(t).find((x) => x.runs.some((r) => r.state === "失败"));
           if (item) {
             selectedProof.set(id, item.index);
-            selectedEnv.set(id, item.runs.find((r) => r.state === "失败").name.split(" · ")[0]);
+            selectedEnv.set(id, trialEnvironment(t,item.runs.find((r) => r.state === "失败").name));
           }
           location.hash = "req/" + id + "/5/2";
           return;
@@ -6640,6 +6770,7 @@ render();
           return;
         }
         if (i === 0) {
+          if(needsChoice(t))return detail(id);
           location.hash = "req/" + id + "/5/0";
           return;
         }
@@ -6650,9 +6781,9 @@ render();
         const items = proofItems(t);
         const buttons = (t.trials || [])
           .map(([name, state], row) => {
-            if (state !== "失败" || researchRow(t, name)) return "";
+            if (state !== "失败" || !formalRow(t, name)) return "";
             const index = items.findIndex((x) => x.runs.some((r) => r.name === name));
-            return btn(esc(name) + " ↗", "jumpFailure(" + index + "," + row + ")");
+            return btn(esc(trialCaption(t,name)) + " ↗", "jumpFailure(" + index + "," + row + ")");
           })
           .join("");
         return buttons ? '<div class="failedJump"><b>优先复查</b>' + buttons + "</div>" : "";
@@ -6666,16 +6797,56 @@ render();
           document.querySelector(".run-view").scrollIntoView({ block: "start" });
           return;
         }
-        selectedEnv.set(t.id, t.trials[row][0].split(" · ")[0]);
+        selectedEnv.set(t.id, trialEnvironment(t,t.trials[row][0]));
         selectedProof.set(t.id, index);
         render();
         document.querySelector(".proof-section").scrollIntoView({ block: "start" });
+      }
+      function needsChoice(t) {
+        return !t.bin && t.tradeoff?.status==="待负责人决定";
+      }
+      function stageFacts(x) {
+        return (x.items?"<p><b>关联主验收</b>　"+esc(x.items.join("、"))+"</p>":"")+
+          [["本次范围",x.scope],["已有依据",x.evidence],["继续验证的代价",x.cost],
+                ["剩余风险",x.risk],["后续影响与补验安排",x.remaining]]
+          .map(([label,text])=>"<p><b>"+label+"</b>　"+esc(text)+"</p>").join("");
+      }
+      function stageImpact(t) {
+        const gaps=t.finish?.gaps.length;
+        const gate=gaps?"实测仍有 "+gaps+" 组未齐，不能整体签收。"+(pendingItems(t).length?"已就绪主项可以先验收。":""):
+          canReview(t)?"可按原标准逐项验收。":pendingItems(t).length?"已就绪主项可先验收，整体待核。":"正式业务验收尚未开放。";
+        return '<small>业务验收 '+t.done+' / '+t.checks.length+'。'+gate+'评审按项目条件推进，提交和部署另核授权。阶段决定不改变验收标准、不代签收或发布。</small>';
+      }
+      function stageChoice(t) {
+        const x=t.tradeoff;
+        if(!x||t.bin)return "";
+        if(!x.scope)return '<p class="muted">阶段交付依据已变，原建议和决定仅供追溯。'+btn("查看记录",go(t.id,3),"mini")+'</p>';
+        const title="阶段性交付 · "+esc(x.status);
+        if(!needsChoice(t))return '<details class="fold"><summary>'+title+'　'+esc(x.decidedAt)+
+          (x.review?" · 待核对影响":"")+'</summary>'+(x.review?'<p class="redtext">'+esc(x.review)+'</p>':"")+
+          stageFacts(x)+stageImpact(t)+'</details>';
+        return '<section class="stage-choice"><strong>'+title+'</strong>'+stageFacts(x)+
+          stageImpact(t)+
+          '<div class="actions">'+btn("核对并决定","decideStage('"+t.id+"')","act")+
+          btn("核对证据",go(t.id,3),"plain")+'</div></section>';
+      }
+      function decideStage(id) {
+        const t=T(id);
+        if(!needsChoice(t))return;
+        modal("确认阶段交付取舍",stageFacts(t.tradeoff)+
+          '<label>你的决定<select required name="choice"><option value="">请选择</option><option>同意阶段性交付</option><option>继续验证</option></select></label>'+
+          stageImpact(t),
+          "记录决定",o=>save("stageDecision",id,o));
       }
       function reviewCall(t){
         const n=t.checks.length-t.done, issues=t.feedback||[];
         const note=issues.length?'<p class="redtext">待整改复核 · '+issues.map(x=>'第 '+x.item+' 项 '+esc(x.message)).join("　")+'</p>':'';
         if(t.signoff)return '<section class="review-call"><div><strong>已记录业务验收 · '+esc(t.signoff.target)+'</strong><p>'+esc(t.signoff.conclusion)+'</p><small>'+esc(t.signoff.at)+' · 验收时风险　'+esc(t.signoff.risk)+'</small></div>'+btn("查看记录",go(t.id,3),"plain")+'</section>';
-        if(!canReview(t))return note;
+        if(!canReview(t)){
+          const available=pendingItems(t);
+          return note+(available.length?'<section class="review-call"><div><strong>可先验收第 '+available.join("、")+' 项</strong><p>只确认当前主项，其他缺口仍阻塞整体签收。</p></div>'+
+            btn("逐项验收","beginReview('"+t.id+"')","act")+'</section>':"");
+        }
         return '<section class="review-call"><div><strong>'+(n?'还有 '+n+' 项待你确认':'逐项确认已完成，请核对验收结论')+'</strong><p>'+esc(t.owner.outcome||t.next)+'</p>'+note+
           (t.owner.risk?'<small>注意　'+esc(t.owner.risk)+'</small>':'')+'</div>'+
           btn(n?(t.done?'继续验收 →':'开始验收 →'):'确认完成验收',n?"beginReview('"+t.id+"')":"signOff('"+t.id+"')","act")+'</section>';
@@ -6712,9 +6883,9 @@ render();
         const n=t.checks.length;
         for(let offset=1;offset<=n;offset++){
           const j=(i+offset)%n;
-          if(!t.checks[j][0] && !t.feedback?.some(x=>x.item===j+1))return j;
+          if(mayReview(t,j) && !t.checks[j][0] && !t.feedback?.some(x=>x.item===j+1))return j;
         }
-        return t.checks.findIndex(x=>!x[0]);
+        return t.checks.findIndex((x,j)=>!x[0]&&mayReview(t,j));
       }
       function sendBack(id,index){
         const t=T(id);
@@ -6732,25 +6903,25 @@ render();
           '<label>验收后状态<select required name="target"><option value="">请选择</option><option>待发布</option><option>已完成</option></select></label><small>仅保存验收记录。不会发布或归档。</small>',"确认并记录",o=>save("signoff",id,o));
       }
       function inspectView(t,readOnly=false){
-        if(!readOnly&&!canReview(t))return reviewCall(t)+btn("返回需求概览",go(t.id),"plain");
+        if(!readOnly&&!canReview(t)&&!readyItems(t).length)return reviewCall(t)+btn("返回需求概览",go(t.id),"plain");
         const items=proofItems(t), id="'"+t.id+"'";
         const issue=i=>t.feedback?.find(x=>x.item===i+1);
         let i=t.checks.findIndex(x=>x[1]===reviewAt.get(t.id));
-        if(i<0)i=Math.max(0,t.checks.findIndex(row=>!row[0]));
+        if(i<0)i=Math.max(0,t.checks.findIndex((row,j)=>!row[0]&&mayReview(t,j)));
         const item=items[i], next=nextItem(t,i), checked=t.checks[i][0], ref=t.cards?.["acceptance"+i];
         const shots=rows=>'<div class="shotgrid">'+rows.map(s=>'<figure><a data-screen="'+esc(s.key)+'">'+esc(s.action)+'</a><figcaption>'+esc(s.environment)+' · '+esc(s.at)+'</figcaption></figure>').join("")+'</div>';
         const runs=item.runs.map(r=>'<article><b>'+esc(r.name)+' · '+esc(r.state)+'</b><p>'+esc(r.result)+'</p>'+(!r.shots.length?esc(t.trials.find(x=>x[0]===r.name)?.[3]||''):'')+shots(r.shots)+'</article>').join("");
         const note=item.notes.map(x=>'<p>'+esc(x[1])+' · '+esc(x[2])+'</p>').join("");
         const args=id+','+i;
         return '<section class="inspect"><aside><strong>业务验收　'+t.done+' / '+items.length+'</strong>'+items.map((x,j)=>
-          '<button aria-current="'+(i===j)+'" onclick="chooseItem('+id+','+j+')"><b>'+(issue(j)?'待复核':t.checks[j][0]?'✓ 已确认':'待确认')+'</b>'+esc(x.title)+'</button>').join("")+
+          '<button aria-current="'+(i===j)+'" onclick="chooseItem('+id+','+j+')"><b>'+(issue(j)?'待复核':t.checks[j][0]?'✓ 已确认':mayReview(t,j)?'可验收':'待核对')+'</b>'+esc(x.title)+'</button>').join("")+
           '</aside><div class="review-body"><h2 tabindex="-1">'+esc(item.title)+'</h2><p>'+esc(item.standard)+'</p>'+
           (issue(i)?'<p class="redtext">待整改复核 · '+esc(issue(i).message)+'</p><p>当前下一步　'+esc(t.next)+'</p><p>需求实测记录　'+esc(t.owner.outcome||t.owner.validation||'尚无补充')+'</p>':"")+
           (ref?'<p>操作　'+esc(ref[1])+'<br>预期　'+esc(ref[2])+'</p>':'')+
           (t.owner.risk?'<details open class="caution"><summary>需求风险及保留条件</summary>'+esc(t.owner.risk)+'</details>':'')+
-          (readOnly?"":'<div class="review-actions">'+btn("有问题","sendBack("+args+")","danger")+
+          (readOnly?"":!mayReview(t,i)?'<p class="caution">本项依据尚未核齐，暂不能确认。</p>':'<div class="review-actions">'+btn("有问题","sendBack("+args+")","danger")+
           (next>=0&&next!==i?btn(checked?"下一项":"暂时跳过","chooseItem("+id+","+next+")","plain"):"")+
-          (!checked?btn(issue(i)?"复核整改":"确认通过并继续","approve("+args+")","act"):next<0?btn("确认完成验收","signOff("+id+")","act"):"<b>✓ 已确认</b>")+'</div>')+
+          (!checked?btn(issue(i)?"复核整改":"确认通过并继续","approve("+args+")","act"):next<0&&canReview(t)?btn("确认完成验收","signOff("+id+")","act"):"<b>✓ 已确认</b>")+'</div>')+
           (runs||note||'<p>暂无本项实测依据，请按原标准核实。</p>')+
           (runs&&note?'<details><summary>开发步骤与依据</summary>'+note+'</details>':'')+
           (item.other.length?'<details><summary>其他轮次留图 · '+item.other.length+' 张</summary>'+shots(item.other)+'</details>':'')+'</div></section>';
@@ -6771,7 +6942,7 @@ render();
         dlg.addEventListener("close",()=>{dlg.classList.remove("viewer");dlg.onkeydown=null},{once:true});
       }
       function ownerView(t) {
-        return track(t)+'<div class="stage-content">'+stageContent(t,viewedStep())+'</div>';
+        return track(t)+'<div class="stage-content">'+agentProof(t,5)+stageContent(t,viewedStep())+'</div>';
       }
       function stageContent(t,stage) {
         const focus=ownerFocus(t);
@@ -6804,7 +6975,7 @@ render();
         if(plan.length)metrics.push(["开发阶段完成",count+" / "+plan.length,".phase-plan"]);
         else if(t.completion)metrics.push(["功能开发","已完成",".build-note"]);
         else if(t.development?.total)metrics.push(["已拆子项",t.development.done+" / "+t.development.total]);
-        if(testing&&trials.length)metrics.push(["所选环境留图",(t.environments?.[currentEnv(t)]?.images||0)+" 张",".proof-section"]);
+        if(testing&&trials.length)metrics.push(["所选环境留图",(t.trialEnvironments && currentEnv(t)===allEnvironments ? Object.values(t.environments).reduce((n,g)=>n+g.images,0) : t.environments?.[currentEnv(t)]?.images||0)+" 张",".proof-section"]);
         const headline='<div class="owner-intro"><div><small>'+(record?"": "当前重点 · ")+esc(focus)+'</small><p><span>'+(record?"记录摘要":t.reviewHold?"当前提示":"清单下一步")+'</span>　'+
           esc(t.reviewHold||(record?t.reason||owner.outcome:t.next)||"待补充")+'</p></div><div class="tally">'+
           metrics.map(([label,value,target])=>btn(label+" ↗<b>"+value+"</b>",target?"revealSection('"+target+"')":go(t.id,0))).join("")+
@@ -6829,10 +7000,10 @@ render();
         if(stage===1)return history+stagePlan+summary+(stagePlan?"":ownerSummary(t,"开发实施"))+
           (chooser?fold("相关决策",chooser):"")+fold("开发与测试记录",briefing(t));
         if(stage===2){
-          const emptyRun=trials.length?"":'<div class="emptyRun">暂无正式实测记录。'+btn("查看验收清单",go(t.id,0),"plain")+'</div>';
+          const emptyRun=trials.length||(d.agent && t.owner?.outcome)?"":'<div class="emptyRun">暂无正式实测记录。'+btn("查看验收清单",go(t.id,0),"plain")+'</div>';
           return failureLinks(t)+emptyRun+resultChart(t,proofItems(t))+(trials.length?proofBrowser(t):"")+runs+findings;
         }
-        if(stage===3)return (canReview(t)?reviewCall(t):"")+(t.checks.length?inspectView(t,true):"尚无验收项");
+        if(stage===3)return resultOverview(t)+reviewCall(t)+(t.checks.length?inspectView(t,true):"尚无验收项");
         if(stage===4){
           const status=t.signoff?reviewCall(t):t.state==="已完成"?"<h3>已完成 · 暂无签收记录</h3>":
             "<h3>尚未完成交付</h3><p>业务验收 "+t.done+" / "+t.checks.length+"，暂无签收记录。</p>";
@@ -6867,7 +7038,7 @@ render();
         return `<div class="listrow">${tile(t)}<div class="grow"><div class="row-meta"><small>${t.id}</small>
           ${!t.bin && ordered("created")[0]?.id===t.id ? '<span class="newest">最新创建</span>' : ""}
           ${!t.bin && pending(t).length ? btn("待决策 "+pending(t).length,go(t.id,4),"pending-btn") : ""}
-          ${!t.bin && page===1 ? btn("开发顺序 "+(active().indexOf(t)+1)+" · 调整","priority('"+t.id+"')","mini") : ""}</div>${btn(esc(t.title), go(t.id), "titlebtn")}<small>${t.bin ? "" : phaseSummary(t)}${esc(t.bin ? t.reason || "可恢复" : t.next || "尚未安排下一步")}</small></div>${pill(t)}${progress(t)}${page == 0 ? btn("查看 " + I("chevron-right"), go(t.id), "mini") : controls(t)}</div>`;
+          ${!t.bin && page===1 ? btn("开发顺序 "+(active().indexOf(t)+1)+" · 调整","priority('"+t.id+"')","mini") : ""}</div>${btn(esc(t.title), go(t.id), "titlebtn")}<small>${needsChoice(t)?"阶段交付待决定 · ":""}${t.bin ? "" : phaseSummary(t)}${esc(t.bin ? t.reason || "可恢复" : t.next || "尚未安排下一步")}</small></div>${pill(t)}${progress(t)}${page == 0 ? btn("查看 " + I("chevron-right"), go(t.id), "mini") : controls(t)}</div>`;
       }
       const empty = '<div class="empty muted">暂无记录</div>';
       function list() {
@@ -6904,7 +7075,7 @@ render();
       }
       function home() {
         let t = active().find((t) => t.id === d.current),
-          need = active().filter((t) => advance(t) || pending(t).length || ["待验收", "阻塞"].includes(t.state));
+          need = active().filter((t) => advance(t) || pending(t).length || ["待验收", "阻塞"].includes(t.state) || (d.agent && t.state==="待复验"));
         return priorities()+`<div class="grid"><section class="hero">${wave()}<div class="caption">${t ? "项目接续记录" : "工作总览"}</div><h1>${t ? esc(t.title) : "选择下一项工作"}</h1><p>${t ? esc(t.next) : "当前没有可直接接续的记录。"}</p>${btn(t ? "打开需求 " + I("arrow-right") : "管理需求", t ? go(t.id) : "location.hash='manage'", "act")}</section><section class="card queue"><h2>需要关注　<small>${need.length} 项</small></h2>${need.map((x) => btn(tile(x) + '<div class="grow"><b>' + esc(x.title) + "</b><small>" + (pending(x).length ? "待决策 "+pending(x).length+" · "+esc(pending(x)[0].question) : advance(x)?"决定已记录 · 核对验收清单":x.state + " · " + esc(x.next)) + "</small></div>" + I("chevron-right"), go(x.id, pending(x).length ? 4 : x.state == "待验收" ? 3 : 5), "ticket")).join("") || empty}</section></div>${recentWork()}`;
       }
       function shelf() {
@@ -6977,7 +7148,7 @@ render();
       }
       function resume(id) {
         const prompt = advance(T(id)) ? advancePrompt(T(id)) : built(T(id))&&ownerFocus(T(id))==="实机验收" ?
-          "请在"+d.project+"主仓接续 "+id+"。按 AGENTS.md 和 delivery next --id "+id+" --resume 核对当前范围，已退出则停止。按环境列出已取证、通过与缺口，先核对可测版本、授权和样本。仅接续时只汇报，不沿用旧授权，不代验收。按本轮授权复验时逐项留存现场截图并更新记录。" : "请在" + d.project + "主仓接手 " + id +
+          "请在"+d.project+"主仓接续 "+id+"。按 AGENTS.md 和 delivery next --id "+id+" --resume 核对当前范围，已退出则停止。按环境列出已取证、通过与缺口，先核对可测版本、授权和样本。仅接续时只汇报，不沿用旧授权，不代验收。按本轮授权复验，页面保留现场图，纯非页面核对文件证据。仅补引用用 trialRefs。" : "请在" + d.project + "主仓接手 " + id +
           "。按 AGENTS.md 和 delivery next --id " + id +
           " --resume 关联当前会话并读取摘要，已退出则停止。本轮只接续时用轻检和目标摘要，不做全量自查。简述目标和进展，先给最关键一两项选择，建议有变化时对比理由和代价。按本轮要求继续，不沿用旧授权。";
         dlg.innerHTML = '<form><h2>在 Codex 中接续</h2><label>请核对后复制到所选会话<textarea readonly style="min-height:180px">' +
@@ -6989,21 +7160,21 @@ render();
         dlg.showModal();
       }
       function evidenceRows(t,research) {
-        // Group identical authored prefixes for navigation only. Keep full names and original row indices.
+        // Group for navigation only. Full names and original indices still identify receipts.
         const groups=new Map();
         function group(name) {
-          const title=research?"开发前调研 · 不计入正式验收":name?.split(" · ")[0]||"其他留图";
+          const title=research?"开发前调研 · 不计入正式验收":trialEnvironment(t,name)||"其他留图";
           if(!groups.has(title))groups.set(title,{rows:[],screens:[]});
           return groups.get(title);
         }
         (t.trials||[]).forEach(([name,state],i)=>{
-          if(researchRow(t,name)===research)group(name).rows.push([name,state,t.trialEvidence?.[i]]);
+          if(researchRow(t,name)===research)group(name).rows.push([name,trialState(t,name,state),t.trialEvidence?.[i],t.trialRefs?.[i+1]]);
         });
         for(const shot of t.screens||[]){
           if(researchRow(t,shot.environment)===research)group(shot.environment).screens.push(shot);
         }
         return [...groups].sort((a,b)=>b[1].screens.length-a[1].screens.length).map(([title,{rows,screens}])=>{
-          const count=rows.filter(x=>x[1]==="通过"&&x[2]==="已留现场截图").length;
+          const count=rows.filter(x=>["通过","有条件通过"].includes(x[1])&&["已留现场截图","已核对文件摘要"].includes(x[2])).length;
           const latest=[],older=[];
           for(const shot of screens){
             const proof=t.currentImages?.[shot.environment];
@@ -7011,7 +7182,7 @@ render();
           }
           return '<h3>'+esc(title)+' · 本轮 '+latest.length+' 张　其他留图 '+older.length+' 张</h3>'+
             (rows.length?'<details '+(rows.length===1?"open":"")+'><summary>查看验证记录 · '+count+' / '+rows.length+' 通过</summary>'+
-              rows.map(([name,state,proof])=>'<div class="evidence-gap '+(proof==="已留现场截图"?"ok":"")+'">'+esc(name)+' · '+esc(state)+' · '+esc(proof||"未核对截图")+'</div>').join("")+'</details>':"")+
+              rows.map(([name,state,proof,refs])=>'<div class="evidence-gap '+(["已留现场截图","已核对文件摘要"].includes(proof)?"ok":"")+'">'+esc(name)+' · '+esc(state)+' · '+esc(proof||"未核对证据")+conditionNote(t.trialConditions?.[name])+(t.currentImages?.[name]?.file?" · "+esc(t.currentImages[name].file):"")+(refs||[]).map(ref=>'<div>补充引用 · '+esc(ref)+'</div>').join("")+'</div>').join("")+'</details>':"")+
             (latest.length?gallery({...t,screens:latest}):"")+
             (older.length?'<details><summary>查看其他留图 · '+older.length+' 张（含历史或未核实记录）</summary>'+gallery({...t,screens:older})+'</details>':"");
         }).join("");
@@ -7039,19 +7210,100 @@ render();
           (!Object.keys(o).length ? card("清单进度","clipboard-check",progress(t)) : "")+
           '</div>';
       }
+      let agentQuery="", agentCap="", agentMethod="", agentMissing=false, agentOpen=false;
+      function verificationMethod(row){
+        const index=d.agent.extraLabels.indexOf("验证方式");
+        return index<0 ? "" : (row[11+index]||"").trim();
+      }
+      const hasBoundary = row => !!row[10]?.trim() && row[10].trim()!=="-";
+      const missingRef = row => !row[7].trim() || row[7].trim()==="-";
+      function agentRows(){
+        const a=d.agent, matrix=page===4;
+        const rows=matrix?a.beh:a.source||[];
+        const result=rows.filter(r=>(!matrix || ((!agentMethod||verificationMethod(r)===agentMethod) && (!agentMissing||missingRef(r)) && (!agentOpen||hasBoundary(r)) &&
+          (!agentCap||r[0].split(".")[0]===agentCap)))&&r.join(" ").toLowerCase().includes(agentQuery.toLowerCase()));
+        return '<p class="muted">匹配 '+result.length+' / '+rows.length+' 条</p>'+ (result.map(r=>{
+          const labels=matrix?["行为","规则","用户目标与验收结果","禁止","合法变体","相邻","金标线索","断言引用","补充断言","本地断言范围","尚不能证明",...a.extraLabels]:["原行号","原清单摘录","对应资料"];
+          return '<details class="agent-row"><summary><b>'+esc(r[0])+'</b><span>'+esc(matrix?r[2]:r[1])+'</span><small>'+
+            esc(matrix?(verificationMethod(r)?verificationMethod(r)+" · ":"")+(missingRef(r)?"缺引用":hasBoundary(r)?"有引用 · 仍有未证条件":"有引用"):r[2].split(" ").length>4?"关联 "+r[2].split(", ").length+" 项 · 展开查看":r[2])+'</small></summary>'+r.map((x,i)=>'<p><b>'+esc(labels[i])+'</b>　'+esc(x)+'</p>').join("")+'</details>';
+        }).join("")||empty);
+      }
+      function filterAgent(){ $("#agentRows").innerHTML=agentRows() }
+      function agentPage(){
+        const a=d.agent, matrix=page===4, gaps=a.beh.filter(missingRef).length, ev=a.ev||[];
+        const methods=new Map();
+        for(const row of a.beh){
+          const method=verificationMethod(row);
+          if(method && method!=="-")methods.set(method,(methods.get(method)||0)+1);
+        }
+        if(!methods.has(agentMethod))agentMethod="";
+        const methodFilter=methods.size ? '<select aria-label="验证方式" onchange="agentMethod=this.value;filterAgent()"><option value="">全部验证方式</option>'+
+          [...methods].map(([name,count])=>'<option value="'+esc(name)+'" '+(agentMethod===name?"selected":"")+'>'+esc(name)+' · '+count+'</option>').join("")+'</select>':"";
+        const extended=a.beh.some(r=>r.length>8);
+        if(!extended)agentOpen=false;
+        const summary=matrix? a.cap.length+" 项能力　 ·　"+a.beh.length+" 条行为　 ·　"+(a.beh.length-gaps)+" 条有引用　 ·　"+gaps+" 条缺引用"+(extended?"　 ·　"+a.beh.filter(hasBoundary).length+" 条列有未证条件":""):
+          "原清单 "+(a.source||[]).length+" 行　 ·　"+(a.ac||[]).length+" 项产品验收　 ·　"+ev.length+" 份历史证据中 "+ev.filter(x=>!x[2]).length+" 份迁移时缺件";
+        return '<section class="card agent-panel"><h2>'+summary+'</h2><p class="muted">'+
+          (matrix?"按原表查询。引用只提供查证线索，须核实断言语义、反例和合法变体。规则编号与需求编号独立。":
+          "迁移时的只读资料，原稿保存在 .delivery/reference/docs/CHECKLIST.md。历史勾选与路径可达性不计入本轮通过。")+'</p>'+
+          (matrix?'<div class="actions"><select aria-label="选择能力" onchange="agentCap=this.value;filterAgent()"><option value="">全部能力</option>'+
+          a.cap.map(r=>'<option value="'+esc(r[0])+'" '+(agentCap===r[0]?"selected":"")+'>'+esc(r[0]+" · "+r[1])+'</option>').join("")+
+          '</select>'+methodFilter+'<label><input type="checkbox" '+(agentMissing?"checked":"")+' onchange="agentMissing=this.checked;filterAgent()"> 只看缺引用</label>'+
+          (extended?'<label><input type="checkbox" '+(agentOpen?"checked":"")+' onchange="agentOpen=this.checked;filterAgent()"> 只看有未证条件</label>':"")+'</div>':
+          [["原清单分区",a.sections],["产品验收编号与来源行",a.ac],["历史证据定位",ev.map(([id,name,ok])=>[id,name,ok?"路径可达":"缺件"]) ]].map(([title,rows])=>
+          '<details class="fold"><summary>'+title+' · '+(rows||[]).length+'</summary>'+(rows||[]).map(r=>'<p>'+esc(r.join("　"))+'</p>').join("")+'</details>').join(""))+
+          '<input class="search" aria-label="查找资料" placeholder="搜索编号、内容或引用" value="'+esc(agentQuery)+'" oninput="agentQuery=this.value;filterAgent()"><div id="agentRows">'+agentRows()+'</div></section>';
+      }
+      function scopeHistory(t){
+        const rows=(t.timeline||[]).filter(e=>e.review).reverse();
+        if(!rows.length)return t.decisions.length?"":empty;
+        return '<h3>范围与授权记录</h3><p class="muted">仅供追溯，执行前核对当次授权。下列记录不计入待定决策。</p>'+
+          rows.map((e,i)=>'<details class="fold" '+(i?"":"open")+'><summary>'+esc(e.at+" · "+e.review.slice(0,50))+
+            (e.review.length>50?"…":"")+'</summary>'+esc(e.review)+'</details>').join("");
+      }
+      function agentProof(t,tab){
+        const pending=d.agent?.pendingEvidence?.[t.id];
+        const hint=pending && (tab===3 || viewedStep()===null || viewedStep()===2)?'<div class="agent-proof"><b>待核对的本机资料</b><p>'+esc(pending.join("、"))+
+          '</p>先核对是否中断及已有回执。仅列线索，不计入验收。</div>':"";
+        return hint+agentSummary(t,tab);
+      }
+      function agentSummary(t,tab){
+        const info=d.agent?.focus?.[t.id], stage=tab===5?viewedStep():null;
+        if(!d.agent || (stage!==null && stage!==2))return "";
+        const summary=t.owner?.outcome;
+        const latest=summary?'<section class="agent-proof"><b>验证摘要</b><p>'+esc(summary)+'</p>'+
+          (t.owner.validation?'<p>'+esc(t.owner.validation)+'</p>':"")+'</section>':"";
+        if(!info)return latest;
+        const source=d.agent.source?.find(r=>r[0]===info.source);
+        const details=tab===3 || stage===2;
+        const proof=details ? info.proof.map(row=>'<details class="fold" open><summary>'+
+          esc(row[0]+" · "+row[1])+'</summary><b>'+esc(row[2])+'</b><p>'+esc(row[3])+'</p></details>').join(""):"";
+        const origin=source ? '<details class="fold"><summary>查看原清单 · 第 '+esc(source[0])+' 行</summary><p>'+
+          esc(source[1])+'</p></details>':"";
+        if(!details && (t.owner?.outcome || t.owner?.validation)){
+          return '<section class="agent-proof"><div class="spread"><b>'+esc(info.id)+' · 最新验证记录</b>'+
+            btn("能力矩阵","location.hash='matrix'","plain")+'</div><p>'+esc(t.owner.outcome||t.owner.validation)+'</p>'+
+            (t.owner.risk?'<p>待核风险　'+esc(t.owner.risk)+'</p>':"")+
+            '<details class="fold"><summary>迁移基线 · 仅供追溯</summary>'+esc(info.caption)+'<p>'+esc(info.lead)+'</p></details></section>';
+        }
+        return latest+'<section class="agent-proof"><div class="spread"><b>'+esc(info.id)+'　·　迁移基线</b>'+
+          btn("能力矩阵","location.hash='matrix'","plain")+'</div><h3>'+esc(info.caption)+'</h3><p>'+esc(info.lead)+'</p>'+
+          proof+(details?origin:"")+'</section>';
+      }
       function tabBody(t, tab) {
         let id = "'" + t.id + "'",
           a = t.checks,
           live = !t.bin,
           body = "";
-        if (tab===7) body=inspectView(t);
-        else if (tab===5) body=ownerView(t);
+        if(d.agent && tab===6 && !t.timeline?.length) body="<h3>变更记录</h3>"+empty;
+        else if (tab===7) body=inspectView(t);
+        else if (tab===5) body=stageChoice(t)+ownerView(t);
         else if (tab == 6) body = '<h3>变更前快照 · 仅供追溯</h3>'+t.timeline.slice().reverse().map(e=>'<details class="past"><summary>查看原件 · '+esc(e.at)+' · '+esc(e.summary||e.action)+" · "+esc(e.basis||e.review||"")+'</summary>'+esc([e.review,e.restoreBasis,...(e.phaseChanges||[])].filter(Boolean).join(" · "))+'<pre>'+esc((e.spec||"")+e.before)+'</pre></details>').join("");
         else if (tab == 0) {
           const items=proofItems(t), chart=resultChart(t,items);
           body = `${reviewCall(t)}${chart}<div class="spread check-head"><h2>验收清单</h2>${chart?"":progress(t)}<div class="actions">${t.removed?.length ? btn(I("undo-2",16)+"已移除 "+t.removed.length+" 项", "showRemoved("+id+")","plain removed-link") : ""}${live ? btn(I("plus") + "新增清单项", "checkEdit(" + id + ",-1)", "plain") : ""}</div></div><small>展开查看原标准、开发步骤和依据。勾选进度不代表整体达标。</small>${a.map((_,i) => checkRow(t,i,live,items[i])).join("") || empty}<p class="muted">子项包括准备、开发和验证，不代表整体开发比例。完成子项不会勾选主验收项，也不会自动归档。</p>`;
         } else if (tab == 1) body = specText(t);
-        else if (tab == 4) body = decisions(t,live);
+        else if (tab == 4) body = decisions(t,live)+(d.agent?scopeHistory(t):"");
         else if (tab == 2) body = '<p class="muted">按创建时间排列。关联仅说明讨论过这项需求，不能据此判断会话是否在执行。</p>' + (linked(t).map(sessionRow).join("") || empty);
         else
           body = '<h3>验证留图</h3><small>按记录名称分组。各环境的结果分别核对，留图不代表验收通过。</small>'+evidenceRows(t,false)+(Object.keys(t.research||{}).length?"<details class=fold><summary>开发前调研留图</summary>"+evidenceRows(t,true)+"</details>":"")+ '<h3>其他证据与对照资料</h3>'+evidenceSummary(t) +
@@ -7059,15 +7311,16 @@ render();
             ((t.links || [])
               .map(([l, u], i) => '<a class="link" data-proof="' + i + '">' + esc(l) + "</a>")
               .join("") || empty) +
-            "</div><h3>证据与决定</h3><pre>" +
-            esc(t.history) +
-            "</pre>";
-        return `${tab===4?reviewPanel(t):""}${live && tab == 0 && pending(t).length ? '<div class="decision-bar"><b>待你决策 · '+pending(t).length+' 项</b><span class="grow">'+esc(pending(t)[0].question)+'</span>'+btn("查看建议与影响",go(t.id,4))+'</div>':""}${tab===4?boundaries(t):""}${body}${tab===0&&(reviewPanel(t)||boundaries(t))?'<details class="fold"><summary>范围与清单变更记录</summary>'+reviewPanel(t)+boundaries(t)+'</details>':""}`;
+            "</div>" + (d.agent?.focus?.[t.id]
+              ? '<details class="fold"><summary>清单原文 · 证据与决定</summary><pre>'+esc(t.history)+'</pre></details>'
+              : "<h3>证据与决定</h3><pre>"+esc(t.history)+"</pre>");
+        const warning=t.summaryReview?.length && [3,5].includes(tab)?'<p class="caution">实测已更新，'+esc(t.summaryReview.map(k=>({risk:"风险",validation:"测试验证",outcome:"实测结果"})[k]).join("、"))+'摘要待核，请以逐项记录为准。</p>':"";
+        return `${warning}${tab===3?agentProof(t,tab):""}${tab===4?reviewPanel(t):""}${live && tab == 0 && pending(t).length ? '<div class="decision-bar"><b>待你决策 · '+pending(t).length+' 项</b><span class="grow">'+esc(pending(t)[0].question)+'</span>'+btn("查看建议与影响",go(t.id,4))+'</div>':""}${tab===4?boundaries(t):""}${body}${tab===0&&(reviewPanel(t)||boundaries(t))?'<details class="fold"><summary>范围与清单变更记录</summary>'+reviewPanel(t)+boundaries(t)+'</details>':""}`;
       }
       function req(t,tab) {
         const id="'"+t.id+"'", live=!t.bin;
         return `<div class="toolbar">${btn(I("arrow-left") + "返回列表", "location.hash='" + (live ? "manage" : "archive") + "'", "back")}${t.bin!=='history'?'<details class="more-actions"><summary>管理需求 ▾</summary>'+controls(t)+ '</details>':''}</div><div class="sheet requirement" data-id="${t.id}"><div class="actions">${live ? btn(I("copy")+(built(t)&&ownerFocus(t)==="实机验收"?"复验指令":"接续指令"), "resume("+id+")", "plain") : ""}${pill(t)}<small>需求编号 ${t.id}</small>${t.bin ? '<span class="pill">' + (t.bin == "trash" ? "回收站" : "已归档 · " + esc(t.reason)) + "</span>" : ""}</div><h1>${esc(t.title)}</h1>
-          <div class="filters">${[[5,"需求概览"],[0,"验收清单"],...(canReview(t)?[[7,"业务验收"]]:[]),[1,"需求说明"],...(t.decisions?.length ? [[4,"决策记录 · 待定 "+pending(t).length]] : []),[2,"关联会话 "+linked(t).length],[3,"验证证据"],...(t.timeline?.length ? [[6,"变更记录"]] : [])].map(([i,s]) => `<button data-tab="${i}" aria-current="${i===tab}" class="${i===tab?"on":""}" onclick="${go(t.id,i)}">${s}</button>`).join("")}</div><div class="tab-body">${tabBody(t,tab)}</div></div>`;
+          <div class="filters">${[[5,"需求概览"],[0,"验收清单"],...(canReview(t)||pendingItems(t).length?[[7,"业务验收"]]:[]),[1,"需求说明"],...(d.agent || t.decisions?.length ? [[4,"决策记录 · 待定 "+pending(t).length]] : []),[2,"关联会话 "+linked(t).length],[3,"验证证据"],...(d.agent || t.timeline?.length ? [[6,"变更记录"]] : [])].map(([i,s]) => `<button data-tab="${i}" aria-current="${i===tab}" class="${i===tab?"on":""}" onclick="${go(t.id,i)}">${s}</button>`).join("")}</div><div class="tab-body">${tabBody(t,tab)}</div></div>`;
       }
       const routes = ["home", "manage", "sessions", "archive"];
       function bindScreens(root,id) {
@@ -7082,6 +7335,7 @@ render();
         urls = [];
         let [route, id, tab] = location.hash.slice(1).split("/"),
           t = route == "req" && T(id);
+        if(navigate && route!==routes[page])agentQuery="";
         page = t ? (t.bin ? 3 : 1) : Math.max(0, routes.indexOf(route));
         const nav=$("nav");
         if(!nav.children.length)nav.innerHTML=pages.map((s,i)=>btn(I(navicons[i])+s,"location.hash='"+routes[i]+"'")).join("");
@@ -7119,7 +7373,7 @@ render();
           scrollTo(0,offset);
         } else $("#content").innerHTML = t
           ? req(t,index)
-          : `<div class="toolbar"><h1>${pages[page]}</h1>${page < 2 ? '<div class="actions"><input class="search" placeholder="搜索名称、编号或清单" aria-label="搜索需求" value="' + esc(q) + '" oninput="q=this.value;listOnly()">' + btn(I("plus") + "新建需求", "edit()", "act") + "</div>" : ""}</div>${page == 0 ? home() : ""}${page < 2 ? '<div id="rows">' + list() + "</div>" : page == 2 ? '<section class="card"><div class="head muted">按创建日期展示。关联仅代表讨论范围，不代表正在执行。</div>' + threads.map(sessionRow).join("") + "</section>" : shelf()}`;
+          : `<div class="toolbar"><h1>${pages[page]}</h1>${page < 2 ? '<div class="actions"><input class="search" placeholder="搜索名称、编号或清单" aria-label="搜索需求" value="' + esc(q) + '" oninput="q=this.value;listOnly()">' + btn(I("plus") + "新建需求", "edit()", "act") + "</div>" : ""}</div>${page == 0 ? home() : ""}${page < 2 ? '<div id="rows">' + list() + "</div>" : page == 2 ? '<section class="card"><div class="head muted">按创建日期展示。关联仅代表讨论范围，不代表正在执行。</div>' + threads.map(sessionRow).join("") + "</section>" : page>=4 ? agentPage() : shelf()}`;
         if(navigate&&!same)scrollTo(0,menuOffset);
         document.querySelectorAll("details.criterion").forEach(el => { el.open = opened.has(el.dataset.standard); });
         if(selection && document.querySelector(".chooser"))locateChoice(selection,false);
