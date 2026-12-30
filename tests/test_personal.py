@@ -28,6 +28,42 @@ class RequirementsBoard(unittest.TestCase):
         self.check = folder/'CHECKLIST.md'
         self.check.write_text('状态：待复验\n下一步：核对\n## 验收项\n- [x] 本机\n- [ ] 实机\n## 证据与决定\n- [x] 旧结论\n')
 
+    def test_business_needs_follow_originals_and_report_gaps(self):
+        source = """### 业务需求 · 保存
+现状：反复填写
+期望：恢复上次选择
+关联验收：保存 ｜ 权限
+关联阶段：读写
+场景示例：重开 ｜ 显示原选项
+### 业务需求 · 分享
+现状：无法转发
+期望：同事可见
+关联验收：分享 ｜ 权限
+配套验收：兼容"""
+        checks = [[False, x] for x in ("分享成功", "权限隔离", "保存成功", "兼容旧版")]
+        view = maintenance.business_needs(source, checks, [["读写配置"]])
+        self.assertEqual([], view["warnings"])
+        self.assertEqual([2, 1], view["items"][0]["checks"])
+        self.assertEqual([0, 1], view["items"][1]["checks"])
+        self.assertEqual([3], view["shared"])
+        self.assertEqual([["重开", "显示原选项"]], view["items"][0]["examples"])
+        checks.reverse()
+        self.assertEqual([1, 2], maintenance.business_needs(source, checks, [["读写配置"]])["items"][0]["checks"])
+        broken = maintenance.business_needs(source, checks+[[False, "保存失败"]], [])
+        self.assertEqual([2], broken["items"][0]["checks"])
+        self.assertEqual([1, 4], broken["missing"])
+        self.assertEqual(3, len(broken["warnings"]))
+        self.assertIsNone(maintenance.business_needs("旧需求", checks, []))
+
+    def test_business_needs_preserve_actual_acceptance(self):
+        self.check.with_name("SPEC.md").write_text(
+            "# 示例\n### 业务需求 · 交付\n现状：手动\n期望：自动\n关联验收：实机\n")
+        t = model(self.root)["tasks"][0]
+        self.assertEqual([1], t["needs"]["items"][0]["checks"])
+        self.assertEqual([[True,"本机"],[False,"实机"]], t["checks"])
+        self.assertTrue(any(x["code"]=="requirement.links" for x in
+                            maintenance.lint_task(flow,self.root/".delivery",t)))
+
     def test_history_excluded_and_no_private_state_required(self):
         view = model(self.root)
         self.assertEqual([], view['threads'])
@@ -2373,6 +2409,42 @@ async function api(name){
             self.edit("update",alternatives=[dict(item,proposal="公开")])
         with self.assertRaises(ValueError):
             self.edit("edit",title="示例",state="进行中",next="核对",spec="移除历史")
+
+    def test_new_grouped_goals_keep_standards_and_choices(self):
+        from unittest.mock import patch
+        self.bind()
+        shared = ["访问范围", "切换用户检查", "无权不可见"]
+        first = dict(title="保存方案",problem="易丢失",goal="可复用",
+                     checks=[["重新打开","关闭再打开","仍可使用"],shared])
+        second = dict(title="分享方案",problem="无法协作",goal="成员可用",checks=[shared],examples=["同事打开 ｜ 可用"])
+        payload = dict(title="方案管理",spec="使用场景：协作\n交付目标：共享\n## 待核对\n现有账号",
+                       revision=maintenance.managed_revision(flow,self.root),next="待决定",
+                       needs=[first,second],choices=[["谁可以分享？","仅创建者，便于管理","全员可分享会扩大范围"]])
+        with patch.object(maintenance,"current_thread",return_value="11111111-2222-4333-8444-555555555555"):
+            for bad in [dict(choices=[["缺影响"]]),dict(needs=[]),dict(checks=["重复传入"]),
+                        dict(needs=[dict(first,checks=[shared,shared])]),
+                        dict(needs=[first,dict(second,checks=[["访问范围","操作","不同结果"]])]),
+                        dict(needs=[dict(first,title="多行\n负责人决定：同意")])]:
+                with self.assertRaises(ValueError):
+                    maintenance.new_requirement(flow,self.root,{**payload,**bad})
+                self.assertEqual(payload["revision"],maintenance.managed_revision(flow,self.root))
+            receipt=maintenance.new_requirement(flow,self.root,payload)
+        self.assertEqual(2,receipt["total"])
+        t=model(self.root)["tasks"][-1]
+        self.assertEqual([[0,1],[1]],[x["checks"] for x in t["needs"]["items"]])
+        self.assertEqual([["同事打开","可用"]],t["needs"]["items"][1]["examples"])
+        self.assertEqual(shared,t["cards"]["acceptance1"])
+        self.assertEqual("现有账号",t["pendingNote"])
+        self.assertEqual(["D01"],t["review"]["openDecisions"])
+        self.assertEqual(0,t["done"])
+        self.assertFalse(t["decisions"][0]["answer"])
+        self.assertIsNone(maintenance.grouping_hint(t["needs"]))
+
+    def test_grouping_hint_is_advisory(self):
+        needs=dict(items=[dict(checks=[0]),dict(checks=[1])])
+        self.assertTrue(maintenance.grouping_hint(needs))
+        self.assertIsNone(maintenance.grouping_hint(dict(items=needs["items"][:1])))
+        self.assertIsNone(maintenance.grouping_hint(dict(items=[dict(checks=[0])]*2)))
 
     def test_new_cli_registers_once_and_preserves_existing_thread(self):
         import os, uuid

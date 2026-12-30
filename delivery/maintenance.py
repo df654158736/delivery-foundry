@@ -1224,6 +1224,70 @@ REPORT = {"outcome": "实测结果", "risk": "待核风险", "design": "方案�
           "implementation": "功能开发", "validation": "测试验证"}
 
 
+def business_needs(spec, checks, phases):
+    """Resolve authored links against current originals, independent of display order."""
+    items, warnings, shared = [], [], []
+    standards = [line.partition(GOAL)[0] for _, line in checks]
+    names = [row[0] for row in phases]
+
+    def links(text, sources, label):
+        result = []
+        for ref in text.split("｜"):
+            ref = ref.strip()
+            matches = [i for i, source in enumerate(sources) if ref and source.startswith(ref)]
+            if len(matches) != 1:
+                warnings.append(label + "未唯一匹配：" + (ref or "空引用"))
+            elif matches[0] not in result:
+                result.append(matches[0])
+        return result
+
+    if "### 业务需求 ·" not in spec:
+        return None
+    current = fence = None
+    for line in spec.splitlines():
+        if fence:
+            if line.rstrip().startswith(fence):
+                fence = None
+            continue
+        if line.startswith(("```", "~~~")):
+            fence = line[:3]
+            continue
+        if line.startswith("#"):
+            current = None
+        if line.startswith("### 业务需求 ·"):
+            title = line.partition("·")[2].strip()
+            current = dict(title=title, checks=[], phases=[], examples=[])
+            items.append(current)
+            continue
+        key, _, value = line.partition("：")
+        value = value.strip()
+        if key == "配套验收" and current is not None:
+            shared.extend(links(value, standards, key))
+        elif current is not None:
+            if key in ("现状", "期望"):
+                current["problem" if key == "现状" else "goal"] = value
+            elif key == "关联验收":
+                current["checks"].extend(links(value, standards, key))
+            elif key == "关联阶段":
+                current["phases"].extend(links(value, names, key))
+            elif key == "场景示例" and value:
+                label, sep, result = value.partition("｜")
+                current["examples"].append([label.strip() if sep else "", result.strip() if sep else value])
+    if not items:
+        return None
+    covered = set(shared)
+    for i, item in enumerate(items, 1):
+        for key in ("checks", "phases"):
+            item[key] = list(dict.fromkeys(item[key]))
+        if not all(item.get(k) for k in ("title", "problem", "goal", "checks")):
+            warnings.append(f"第 {i} 条业务需求请核对标题、现状、期望和关联验收")
+        covered.update(item["checks"])
+    missing = [i for i in range(len(checks)) if i not in covered]
+    if missing:
+        warnings.append("未关联验收项：" + "、".join(str(i+1) for i in missing))
+    return dict(items=items, shared=sorted(set(shared)), missing=missing, warnings=warnings)
+
+
 def owner_notes(head, contract):
     """Optional, authored observations. Never derive acceptance from these."""
     notes = {}
@@ -1507,6 +1571,10 @@ def template(f,args):
         result["write"]="cards 每行依次为模板名、零基序号、上述各字段。原标准、阶段依据、实测结果由原记录提供。"
     else:
         result["write"]="复用 Spec 的单行字段和决策区" if kind=="requirement" else "由阶段、未结项、risk 与 next 汇总"
+    if kind == "requirement":
+        result.update(needs=[NEED_TEMPLATE], choices=[CHOICE_TEMPLATE])
+        result["businessNeed"] = "### 业务需求 · 用户能做什么\n现状：遇到的问题\n期望：可观察的结果\n关联验收：主项唯一开头 ｜ 另一主项唯一开头"
+        result["optional"] = "needs 可含 examples 单行文字数组。关联阶段：阶段唯一开头。场景示例：操作 ｜ 期望结果。配套验收：共用回归项唯一开头。多条需求重复小节。"
     if len(args)==2:
         f.require(args[1] in EXAMPLES,"未知示例类型")
         title,goal,action,expect=EXAMPLES[args[1]]
@@ -1995,6 +2063,10 @@ def lint_task(f,docs,t,*,files=False):
             issue("phase.reference",rule["name"]+" · 阶段或决策引用失效 "+"、".join(rule["missing"]),"error")
         elif rule["pending"] and any(name==rule["name"] and state=="已完成" for name,state,_ in t["phases"]):
             issue("phase.pending",rule["name"]+" 已标完成，仍有依赖未定 "+"、".join(rule["pending"]))
+    if hint := grouping_hint(t.get("needs")):
+        issue("requirement.grouping", hint, "info")
+    for message in t.get("needs", {}).get("warnings", []):
+        issue("requirement.links", message)
     for message in t.get("orphanCards",[]):
         issue("template.orphan",message,"error")
     missing=[label for key,label in (("problem","使用场景"),("goal","交付目标")) if not t["owner"].get(key)]
@@ -2456,6 +2528,9 @@ def requirements(docs, active_only=False, *, selected=None, light=False):
                           steps=steps, development={"done": sum(row[0] for row in children), "total": len(children)},
                           checks=checks, done=done, spec=contract, refs=refs, owner=owner_notes(head, contract), decisions=decision_items(contract),
                           history=history.strip(), archive=field(head,'归档记录') if state=='已归档' else '')
+        needs = None if light else business_needs(contract, checks, phases)
+        if needs:
+            tasks[rid]["needs"] = needs
         if re.search("^摘要待核：",head,re.M):
             tasks[rid]["summaryReview"] = field(head,"摘要待核").split(",")
         if trials and not light and re.search("^被测版本：",head,re.M):
@@ -3493,6 +3568,70 @@ def current_thread():
     return None
 
 
+NEED_TEMPLATE = dict(title="用户要办成的事", problem="现状", goal="期望",
+                     checks=[["场景短名", "操作与对照", "可核实结果"]])
+CHOICE_TEMPLATE = ["要你选择的问题", "建议及理由", "两种选择的影响"]
+
+
+def expand_needs(f, data):
+    """Compile one grouped submission into the existing Spec, standards and cards."""
+    groups = data["needs"]
+    choices = data.get("choices", [])
+    f.require(isinstance(groups, list) and groups and isinstance(choices, list)
+              and isinstance(data["spec"], str) and data["spec"].strip(), "请提供需求正文、业务目标列表及可选决策列表")
+    f.require(not business_needs(data["spec"], [], []) and not (choices and decision_items(data["spec"])),
+              "业务目标和决策只需各写一次，请勿同时在正文重复填写")
+
+    def text(value):
+        f.require(isinstance(value, str) and value.strip() and len(value.splitlines()) == 1
+                  and len(value) <= 1200, "需求、验收及决策字段须为非空单行")
+        return value.strip()
+
+    def triple(row, fields):
+        f.require(isinstance(row, list) and len(row) == 3, "每项请提供" + "、".join(fields))
+        return tuple(map(text, row))
+
+    sections = [data["spec"].strip(), "## 业务需求"]
+    cards, standards, seen = [], [], {}
+    for group in groups:
+        f.require(isinstance(group, dict) and group.keys() - {"examples"} == NEED_TEMPLATE.keys()
+                  and isinstance(group["checks"], list) and group["checks"], "每个目标请按 needs 模板提供 title、problem、goal 和 checks")
+        examples = group.get("examples", [])
+        f.require(isinstance(examples, list), "examples 请用场景示例单行文字列表")
+        refs = []
+        for row in group["checks"]:
+            scene, action, expected = triple(row, CARD_FIELDS["acceptance"])
+            ref = scene + "。"
+            f.require("｜" not in scene and ref not in refs, "同一目标内场景短名不能重复或含全角竖线")
+            refs.append(ref)
+            if ref in seen:
+                f.require(seen[ref] == (action, expected), "不同验收请区分场景短名：" + scene)
+                continue
+            seen[ref] = (action, expected)
+            cards.append(["acceptance", len(standards), scene, action, expected])
+            standards.append(ref + expected)
+        sections.append(f"### 业务需求 · {text(group['title'])}\n现状：{text(group['problem'])}\n"
+                        f"期望：{text(group['goal'])}\n关联验收：" + " ｜ ".join(refs))
+        sections.extend("场景示例：" + text(example) for example in examples)
+    if choices:
+        sections.append("## 需要负责人决定")
+        for number, row in enumerate(choices, 1):
+            question, suggestion, impact = triple(row, CHOICE_TEMPLATE)
+            sections.append(f"### 决策 D{number:02d} · {question}\n建议：{suggestion}\n影响：{impact}")
+    spec = "\n\n".join(sections)
+    view = business_needs(spec, [[False, s] for s in standards], [])
+    f.require(view and len(view["items"]) == len(groups) and not view["warnings"],
+              "业务需求关联不完整，请核对正文格式和场景短名")
+    return dict(data, spec=spec, checks=standards, cards=cards)
+
+
+def grouping_hint(needs):
+    items = needs["items"] if needs else []
+    if len(items) > 1 and all(len(x["checks"]) == 1 for x in items) and len(
+            {x["checks"][0] for x in items}) == len(items):
+        return "每个业务目标各对应一项验收。若为同一操作的不同条件，可合并展示并保留各项验收。独立目标无需调整。"
+
+
 def new_requirement(f, root, data=None):
     """Only the initiating CLI session can link itself. No browser-supplied IDs."""
     docs = root / ".delivery"
@@ -3501,17 +3640,27 @@ def new_requirement(f, root, data=None):
         revision = managed_revision(f, root)
         active = requirements(docs, active_only=True)
         f.require(revision == managed_revision(f, root), "读取期间项目已变化")
-        return dict(revision=revision, canLink=bool(thread), active=clean_personal(f, {
+        return dict(revision=revision, canLink=bool(thread), needs=[NEED_TEMPLATE], choices=[CHOICE_TEMPLATE], active=clean_personal(f, {
             rid: dict(title=t["title"], state=t["state"], goal=t["owner"].get("goal", ""))
             for rid, t in active.items()}))
     f.require(thread, "无法识别当前 Codex 会话，请在项目会话中发起，未创建")
-    f.require(isinstance(data, dict) and set(data) == {"revision","title","spec","checks","next"},
-              "新建仅接受 revision、title、spec、checks、next")
+    base = {"revision", "title", "spec", "next"}
+    f.require(isinstance(data, dict) and set(data) - base in ({"checks"}, {"needs"}, {"needs", "choices"})
+              and base <= data.keys(), "请传 revision、title、spec、next 和 needs（可带 choices）或平铺的 checks")
+    if "needs" in data:
+        data = expand_needs(f, data)
     checks = data["checks"]
     f.require(isinstance(checks, list) and checks and all(isinstance(c,str) for c in checks)
               and len({c.strip() for c in checks}) == len(checks), "请提供不重复的验收项列表")
     request = dict(data, op="create", state="待确认")
     result = edit_requirement(f, root, request, thread=thread)
+    needs = business_needs(data["spec"], [[False, c.strip()] for c in checks], [])
+    if needs and needs["warnings"]:
+        result["needReview"] = needs["warnings"]
+    elif not needs:
+        result["needReview"] = ["核对是否有独立业务需求，按 delivery template requirement 补充现状、期望和关联验收"]
+    elif hint := grouping_hint(needs):
+        result["needReview"] = [hint]
     return dict(result, linked=True, state="待确认", total=len(checks))
 
 
@@ -4035,6 +4184,8 @@ def edit_requirement(f, root, request, *, thread=None, dashboard=False, checkout
         if meta:
             head += "管理记录：" + json.dumps(meta, ensure_ascii=False) + "\n"
         scope = old_scope if op in ("stageDecision", "edit", "archive", "delete", "restore", "note", "decide", "reopen") else render_checks(checks, groups)
+    if new and thread and "cards" in request:
+        head = patch_cards(f, head, card_refs(checks, [], []), request["cards"], value, set())
     if not new and (task["cards"] or task["orphanCards"] or "cards" in request):
         final,_=parse_checks(scope,rid)
         invalid={(kind,row[0]) for kind in ("phase","trial") for row in task[kind+"s"]

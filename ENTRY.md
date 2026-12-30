@@ -36,7 +36,7 @@ git rev-parse --path-format=absolute --git-common-dir
 
 ## 维护框架
 
-读取[维护规则](AGENTS.md)和[架构说明](docs/architecture.md)，核对分支、远端及未提交改动。按任务定位入口，使用[隔离验证流程](docs/verification.md)。只想熟悉使用方式时，在框架根运行 [README 的库存示例](README.md#试跑一个新项目)。
+先按[框架开发首要准则](AGENTS.md#框架开发首要准则)判断可复用模板和自动校验，再读取[维护规则](AGENTS.md)和[架构说明](docs/architecture.md)，核对分支、远端及未提交改动。按任务定位入口，使用[隔离验证流程](docs/verification.md)。只想熟悉使用方式时，在框架根运行 [README 的库存示例](README.md#试跑一个新项目)。
 
 ## 创建项目
 

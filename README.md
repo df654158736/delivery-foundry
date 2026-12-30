@@ -14,6 +14,7 @@ Delivery Foundry 让开发者和 AI 从项目文件接手工作。Spec 说明要
 | --- | --- |
 | 接手团队项目 | 在业务仓打开 AGENTS.md，按[接手流程](ENTRY.md#接手业务项目)核对项目和工作树 |
 | 为已有业务仓接入工具 | [接入指南](docs/adopt.md)，先盘点现有规范、清单和证据 |
+| 把个人项目中的讨论整理成需求 | [从当前会话新建独立需求](docs/personal.md#从当前会话新建独立需求) |
 | 创建新项目 | [需求访谈](docs/interview.md)和下方示例 |
 | 维护框架 | [维护规则](AGENTS.md) · [架构](docs/architecture.md) · [验证与发行](docs/verification.md) |
 

@@ -2379,6 +2379,8 @@ def main():
                     if task.get("summaryReview") and "trials" in data and not result.get("unchanged"):
                         result["summaryReview"] = task["summaryReview"]
                     if not result.get("unchanged"):
+                        if {"supplement", "reframe", "phases"} & data.keys() and task.get("needs", {}).get("warnings"):
+                            result["needReview"] = task["needs"]["warnings"]
                         review = maintenance.planning_review(task, data)
                         if review:
                             result = {"planningReview": review, **result}
