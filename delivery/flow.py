@@ -147,6 +147,13 @@ def local(root, name):
                 r"\.delivery/(?:CHECKLIST|CONSTITUTION|requirements/R[0-9]+/(?:SPEC|CHECKLIST)|reference/docs/[\w./-]+)\.md",
                 name)),
             "本机资料不能作为共享来源")
+    match = re.fullmatch(r"\.delivery/requirements/(R[0-9]+)/(SPEC|CHECKLIST)\.md",name)
+    if match:
+        import maintenance
+        docs = root/".delivery"
+        source = (maintenance.check_path(docs,match[1]) if match[2]=="CHECKLIST"
+                  else maintenance.requirement_dir(docs,match[1])/"SPEC.md")
+        name = str(source.relative_to(root))
     path = (root / name).resolve()
     require(
         root in path.parents
@@ -174,7 +181,7 @@ def git(root, *args):
 def public(value, *, limit=380):
     value = str(value)
     if re.search(
-        r"""(?ix)(?:["']?(?:[\w-]*(?:token|secret|password|passwd)|api[_-]?key|authorization|cookie|credential|密钥|口令|密码)["']?\s*[:=]|bearer\s|token\s*[:=]|password\s*[:=]|secret\s*[:=]|api[_-]?key\s*[:=]|私钥|密码|https?://|/home/|-----BEGIN)""",
+        r"""(?ix)(?:["']?(?:token|secret|password|passwd|api[_-]?key|authorization|cookie|credential|密钥|口令|密码)["']?\s*[:=]|bearer\s|token\s*[:=]|password\s*[:=]|secret\s*[:=]|api[_-]?key\s*[:=]|私钥|密码|https?://|/home/|-----BEGIN)""",
         value,
     ):
         return "敏感内容已省略"
@@ -225,7 +232,8 @@ def check_layout(root):
         if private:
             probes += [str(config_path(root).relative_to(root)), ".delivery/.gitignore", ".delivery/CHECKLIST.md",
                        ".delivery/CONSTITUTION.md", ".delivery/requirements/R01/SPEC.md",
-                       ".delivery/reference/docs/probe.md"]
+                       ".delivery/reference/docs/probe.md", ".delivery/requirements/R01/START.md", ".delivery/history/R01/SPEC.md",
+                       ".delivery/state/R01/CHECKLIST.md"]
             ignored = git(root, "check-ignore", "--no-index", *probes).splitlines()
         require(set(ignored) == set(probes), "请核对 .delivery 的 Git 忽略规则")
 
@@ -2232,10 +2240,17 @@ def main():
     mode.add_argument("--resume", action="store_true")
     parser.add_argument("--if-key")
     mode.add_argument("--brief", action="store_true")
+    mode.add_argument("--spec-lines",metavar="N:M",help="只读 SPEC 原文第 N 至 M 行（含首尾）")
+    mode.add_argument("--item",type=int,help="按主项读取当前标准、子项、反馈及关联证据")
+    mode.add_argument("--trial",type=int,help="按实测组读取当前记录和依据")
+    mode.add_argument("--history",action="store_true",help="查阅原始证据与决定流水")
+    mode.add_argument("--full",action="store_true",help="读取完整需求资料")
     mode.add_argument("--step", metavar="N.M", help="只读核对一个开发子项及其历史依据")
     parser.add_argument("--apply", action="store_true")
     a = parser.parse_args()
     require(not a.apply or a.command in ("new","update","capture"), "仅 new、update 和 capture 支持 --apply")
+    require(not (a.spec_lines is not None or a.history or a.full or a.item is not None or a.trial is not None) or
+            (a.command=="update" or a.command=="next" and a.full and a.id) and not a.apply,"按项查询仅用于只读 update，next --id 支持 --full")
     require(a.step is None or a.command == "update" and not a.apply, "仅只读 update 支持 --step")
     require(not a.brief or a.command in ("check","next","update") and not a.apply, "仅 check、next 和只读 update 支持 --brief")
     require(a.if_key is None or a.resume and re.fullmatch("[0-9a-f]{16}",a.if_key), "仅 --resume 支持有效的 --if-key")
@@ -2287,7 +2302,7 @@ def main():
             if cmd != "next":
                 require(not a.args and a.id is None, "用法 delivery check [--brief]")
                 return maintenance.turn_check(sys.modules[__name__], project, a.brief)
-            if a.resume or a.brief:
+            if a.resume or a.brief or a.id and not a.full:
                 require(not a.args and re.fullmatch("R[0-9]+", a.id or ""),
                         "用法 delivery next --id Rxx --resume 或 --brief")
                 return maintenance.resume_view(sys.modules[__name__], project, a.id, a.resume, a.if_key)
@@ -2376,11 +2391,17 @@ def main():
                 # Diagnostics run after the transaction. Never report a durable edit as a failed write.
                 try:
                     task=maintenance.requirements(docs,active_only=True,selected=rid)[rid]
+                    if "issue" in data:
+                        result["feedback"]=maintenance.clean_personal(module,task.get("feedback",[]))
+                    if "trialPatch" in data:
+                        data=dict(data,trials=data["trialPatch"])
                     if task.get("summaryReview") and "trials" in data and not result.get("unchanged"):
                         result["summaryReview"] = task["summaryReview"]
                     if not result.get("unchanged"):
                         if {"supplement", "reframe", "phases"} & data.keys() and task.get("needs", {}).get("warnings"):
                             result["needReview"] = task["needs"]["warnings"]
+                        if {"trials","results","phases"} & data.keys() and (hint := maintenance.feasibility(task)):
+                            result["feasibility"] = hint
                         review = maintenance.planning_review(task, data)
                         if review:
                             result = {"planningReview": review, **result}
@@ -2417,24 +2438,34 @@ def main():
                         pass  # The write is durable even if the diagnostic pipe has closed.
                 return result
             revision = maintenance.managed_revision(module, root, rid)
-            if a.step is not None:
+            if a.history or a.step is not None:
                 tasks = maintenance.requirements(root/".delivery", active_only=True, selected=rid)
                 require(rid in tasks, "需求不在活动范围")
-                trace = maintenance.step_trace(module, root/".delivery", tasks[rid], a.step)
+                trace = (dict(id=rid,history=maintenance.clean_personal(module,tasks[rid]["history"]))
+                         if a.history else maintenance.step_trace(module, root/".delivery", tasks[rid], a.step))
                 require(revision == maintenance.managed_revision(module, root, rid), "读取期间项目已变化")
                 return dict(trace, revision=revision)
             selected = maintenance.next_turn(module, root, rid)["active"]
             require(rid in selected, "需求不在活动范围")
             require(revision == maintenance.managed_revision(module, root, rid), "读取期间项目已变化")
             if a.brief:
-                brief=dict({k:selected[rid][k] for k in ("title","state","next","done","total","development","completion","tradeoff","feedback","feedbackGuide","reviewHold","signoff","environments","trialEvidence","trialConditions","trialHistory","trialCoverage","reviewableItems","reuse","research","boundaries","pendingNote","summaryReview") if k in selected[rid]},id=rid,revision=revision)
+                brief=dict({k:selected[rid][k] for k in ("title","state","next","done","total","development","completion","tradeoff","feedback","feedbackGuide","reviewHold","signoff","environments","trialEvidence","trialConditions","trialHistory","trialCoverage","feasibility","reviewableItems","reuse","research","boundaries","pendingNote","summaryReview") if k in selected[rid]},id=rid,revision=revision)
                 pending = maintenance.open_steps(selected[rid])
                 if pending:
                     brief["openSteps"] = pending
                 if "completion" in brief and selected[rid].get("owner",{}).get("implementation"):
                     brief["owner"]={"implementation":selected[rid]["owner"]["implementation"]}
                 return brief
-            return dict(selected[rid], id=rid, revision=revision)
+            row=selected[rid]
+            if a.spec_lines is not None:
+                return dict(id=rid, revision=revision, **maintenance.spec_excerpt(module,row["spec"],a.spec_lines))
+            if a.item is not None or a.trial is not None:
+                row=maintenance.item_view(module,root/".delivery",row,rid,
+                                          a.trial if a.item is None else a.item,a.trial is not None)
+                require(revision==maintenance.managed_revision(module,root,rid),"读取期间项目已变化")
+            elif not a.full:
+                row=maintenance.focus_view(row,rid)
+            return dict(id=rid, revision=revision, **row)
     if cmd == "manage":
         import maintenance
 

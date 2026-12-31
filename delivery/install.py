@@ -20,11 +20,15 @@ GUIDE = "在项目根运行 delivery guide 阅读当前框架指南，delivery -
 def packaged(name):
     raw = (SOURCE / name).read_bytes()
     if name == "maintenance.py" and (SOURCE / "skills").exists():
-        from maintenance import skill_templates
+        from maintenance import skill_templates, update_topics
         marker = b"PACKAGED_SKILLS = None"
         if raw.count(marker) != 1:
             raise ValueError("Skill 打包标记异常")
         raw = raw.replace(marker, b"PACKAGED_SKILLS = " + repr(skill_templates()).encode())
+        topics = update_topics()
+        if not topics or raw.count(b"PACKAGED_TOPICS = None")!=1:
+            raise ValueError("更新操作说明缺失")
+        raw = raw.replace(b"PACKAGED_TOPICS = None", b"PACKAGED_TOPICS = "+repr(topics).encode())
     return raw
 
 

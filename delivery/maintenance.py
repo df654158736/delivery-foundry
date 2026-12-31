@@ -1,6 +1,9 @@
 """Explicit, reviewable document operations. No discovery of business decisions."""
 
 import datetime
+from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
+from contextvars import ContextVar
 import difflib
 import hashlib
 import json
@@ -15,6 +18,14 @@ LINK = re.compile(r"(\]\()([^)#\s]+)([^)]*\))")
 
 SKILL_NAMES = ("delivery-check", "delivery-update", "delivery-new")
 PACKAGED_SKILLS = None
+PACKAGED_TOPICS = None
+
+
+def update_topics():
+    if PACKAGED_TOPICS is not None:
+        return PACKAGED_TOPICS
+    folder = Path(__file__).parent/"skills"/"delivery-update"/"references"
+    return {"update/"+path.stem:path.read_text() for path in sorted(folder.glob("*.md"))}
 
 
 def skill_templates():
@@ -698,10 +709,156 @@ def review_archives(f, root):
 REQUIREMENT_STATES = {'待确认','待开发','进行中','阻塞','暂停','待发布','待复验','待验收','已完成','已归档','已撤回'}
 
 
+# The checklist is still the logical document. Large generated fields and the
+# append-only narrative share its edit journal, revision and recovery boundary.
+_LEGACY_RECORD = "实机验收：详见本机记录 "
+_RECORD = "资料校验："
+_FIELDS = {"交付模板", "实测沿革", "实测补证", "实机验收", "外部核对", "分项结果",
+           "实测环境分组", "被测版本", "实测暂缓", "调研依据", "开发阶段",
+           "交付取舍", "开发完成依据", "验收反馈", "验收回执", "管理记录"}
+_HISTORY = "历史原件由 Delivery 保存，按需用 delivery update 需求编号 --history 追溯。\n"
+
+
+def organized(docs):
+    marker = docs / "state/layout.json"
+    if not marker.exists() and not marker.is_symlink():
+        return False
+    if marker.resolve()!=marker or marker.read_bytes()!=b'{"layout":"active"}\n':
+        raise ValueError("需求目录格式异常")
+    return True
+
+
+def requirement_dir(docs, rid):
+    if not re.fullmatch(r"R[0-9]+",rid):
+        raise ValueError("无效需求编号")
+    active, archived = docs/"requirements"/rid, docs/"history"/rid
+    if organized(docs) and (archived.exists() or archived.is_symlink()):
+        if active.exists() or active.is_symlink() or archived.resolve()!=archived:
+            raise ValueError("需求目录冲突或路径异常 "+rid)
+        return archived
+    return active
+
+
+def check_path(docs, rid):
+    folder = requirement_dir(docs,rid)
+    if folder.parent.name=="requirements" and organized(docs):
+        folder = docs/"state"/rid
+    return folder/"CHECKLIST.md"
+
+
+def relocate(f, docs, rid, destination, inode, check_inode):
+    """Move the original pair, including recovery between the two renames."""
+    folder = requirement_dir(docs,rid)
+    target = docs/destination/rid
+    f.require(organized(docs) and destination in ("history","requirements") and
+              folder.resolve()==folder and folder.stat().st_ino==inode and
+              target.resolve()==target and (target==folder or not target.exists()),"迁移目录已变更")
+    inside = folder/"CHECKLIST.md"
+    outside = docs/"state"/rid/"CHECKLIST.md"
+    f.require(inside.resolve()==inside and outside.resolve()==outside and
+              inside.exists()!=outside.exists() and
+              (inside if inside.exists() else outside).stat().st_ino==check_inode,"迁移清单冲突")
+    if destination=="history" and outside.exists():
+        outside.rename(inside)
+    if destination=="requirements" and inside.exists():
+        outside.parent.mkdir(mode=0o700,exist_ok=True)
+        inside.rename(outside)
+    if folder!=target:
+        folder.rename(target)
+
+
+def record_path(check):
+    return check.parents[2] / "state" / (check.parent.name + ".trials-history.generated.json")
+
+
+_INLINE = '{"inline":true}\n'
+
+
+def record_entry(check):
+    rid = check.parent.name
+    return (f"按项查依据：delivery update {rid} --item N　追溯：delivery update {rid} --history\n"
+            f"程序维护：../../state/{record_path(check).name}\n")
+
+
+def pack_check(check, body, changes, *, explicit=False):
+    header, rest = body.split("## 验收项\n", 1)
+    scope, history = rest.split("## 证据与决定\n", 1)
+    plain, fields = [], []
+    for i, line in enumerate(header.splitlines(keepends=True)):
+        if line.partition("：")[0] in _FIELDS:
+            fields.append([i, line])
+        else:
+            plain.append(line)
+    path = record_path(check)
+    visible, proofs = [], []
+    for i,line in enumerate(scope.splitlines(keepends=True)):
+        if line.startswith("  - [") and EVIDENCE in line:
+            title, suffix = line.split(EVIDENCE, 1)
+            proofs.append([i, suffix])
+            line = title + "\n"
+        visible.append(line)
+    if not explicit and not path.exists() and len(history)+sum(len(line) for _,line in fields+proofs) < 16384:
+        return
+    if path.exists() and path.read_bytes()==_INLINE.encode():
+        if not explicit:
+            return
+    elif path.exists():
+        current = check.read_text(encoding="utf-8") if check.exists() else ""
+        if not any("\n"+tag in current for tag in (_RECORD, _LEGACY_RECORD)):
+            raise ValueError("已有独立记录，请先核对清单引用")
+    scope = "".join(visible)
+    record = dict(id=check.parent.name, fields=fields, history=history)
+    if proofs:
+        record.update(stepProofs=proofs, scopeDigest=hashlib.sha256(scope.encode()).hexdigest())
+    data = json.dumps(record,
+                      ensure_ascii=False, indent=2)+"\n"
+    digest = hashlib.sha256(data.encode()).hexdigest()
+    changes[path] = data
+    changes[check] = ("".join(plain)+_RECORD+digest+"\n## 验收项\n"+scope+
+                      "## 证据与决定\n"+record_entry(check))
+
+
+def unpack_check(check, text):
+    head, sep, rest = text.partition("## 验收项\n")
+    plain, marker, key = head.rpartition("\n"+_RECORD)
+    if not marker:
+        plain, marker, key = head.rpartition("\n"+_LEGACY_RECORD)
+    path = record_path(check)
+    if not marker and (not path.exists() and not path.is_symlink() or path.resolve()==path and path.read_bytes()==_INLINE.encode()):
+        return text
+    if (not marker or not sep or not re.fullmatch("[0-9a-f]{64}\n",key)
+            or path.resolve()!=path or not path.is_file()):
+        raise ValueError("请核对本机记录与清单引用 "+check.parent.name)
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest()!=key.strip():
+        raise ValueError("本机记录摘要不匹配 "+check.parent.name)
+    record = json.loads(raw)
+    scope, _, notice = rest.partition("## 证据与决定\n")
+    expected = _HISTORY if marker.endswith(_LEGACY_RECORD) else record_entry(check)
+    if record["id"]!=check.parent.name or notice!=expected:
+        raise ValueError("请核对本机记录归属和历史入口")
+    if "stepProofs" in record:
+        if record.get("scopeDigest") != hashlib.sha256(scope.encode()).hexdigest():
+            raise ValueError("清单与开发依据不匹配，请核对原件，用 delivery update 按项更新")
+        rows = scope.splitlines(keepends=True)
+        for i,suffix in record["stepProofs"]:
+            if not 0 <= i < len(rows) or not rows[i].startswith("  - [") or EVIDENCE in rows[i]:
+                raise ValueError("请核对开发依据的归属")
+            rows[i] = rows[i].removesuffix("\n") + EVIDENCE + suffix
+        scope = "".join(rows)
+    lines = (plain+"\n").splitlines(keepends=True)
+    for i,line in record["fields"]:
+        lines.insert(i,line)
+    return "".join(lines)+sep+scope+"## 证据与决定\n"+record["history"]
+
+
 def personal_text(path):
     if path.resolve() != path or not path.is_file():
         raise ValueError("个人资料须为本地普通文件")
-    return path.read_text(encoding='utf-8')
+    text = path.read_text(encoding='utf-8')
+    if path.name=="CHECKLIST.md" and path.parent.parent.name in ("requirements","state","history") and re.fullmatch("R[0-9]+",path.parent.name):
+        return unpack_check(path,text)
+    return text
 
 
 def field(text, key):
@@ -711,11 +868,21 @@ def field(text, key):
     return values[0].strip()
 
 
+# Only the read-only view shares parsed documents. Writes and revision checks
+# must always read the originals, including when another worktree is active.
+_view_files = ContextVar("view_files", default=None)
+
+
 def stored(docs, name):
     path = docs / "state" / name
     if path.is_symlink():
         raise ValueError("本机记录不可为链接")
-    return json.loads(personal_text(path)) if path.exists() else {}
+    files = _view_files.get()
+    if files is None:
+        return json.loads(personal_text(path)) if path.exists() else {}
+    if path not in files:
+        files[path] = json.loads(personal_text(path)) if path.exists() else {}
+    return files[path]
 
 
 def separated(task):
@@ -889,6 +1056,12 @@ def closeout(task, finish, *, agent=False):
         if available:
             facts.append("可先逐项验收 "+refs(available)+"，其余缺口仍阻塞整体签收")
         facts.append(f"正式实测未齐 {len(gaps)} 组（{numbers}），"+("不能整体签收" if finish.get("reviewableItems") else "不能正式业务验收"))
+        if unlinked := finish.get("attention",{}).get("待关联"):
+            facts.append("实测组 "+refs(list(map(str,unlinked)))+" 待关联，核对原判据和有效凭据，未厘清前不能整体签收")
+        if conflicts := finish.get("attention",{}).get("分项待核"):
+            facts.append("实测组 "+refs(list(map(str,conflicts)))+" 有通过回执但分项尚未核齐，先对照已有报告，无需重复取证")
+        if mixed := finish.get("splitReview"):
+            facts.append("主项 "+refs(list(map(str,mixed)))+" 核对独立结果，复用原报告或有效回执按 results 分列，缺数据、缺环境单列，需取舍时说明影响和建议")
         if finish.get("reuse"):
             facts.append("先按 reuse 核对已有凭据，能证明的用 trialScope.coverage 关联。只补缺口，需额外授权、成本或调整范围时说明影响并请负责人决定")
     stages=sum(p[1]!="已完成" for p in task.get("phases",[]))
@@ -989,7 +1162,7 @@ def evidence_candidates(f, root, ids):
                 if not latest or latest < since * 1e9:
                     continue
                 if rid not in refs:
-                    path = root / ".delivery/requirements" / rid / "CHECKLIST.md"
+                    path = check_path(root/".delivery",rid)
                     refs[rid] = (path.stat().st_mtime_ns, set(re.findall(r"[\w.-]+", personal_text(path))))
                 updated, names = refs[rid]
                 if latest > updated or entry.name not in names:
@@ -1206,9 +1379,15 @@ def turn_check(f, root, brief):
 
 def clean_personal(f, data):
     """Retain complete user constraints in both the browser and turn reader."""
+    files = _view_files.get()
+    lines = files.setdefault("lines", {}) if files is not None else {}
+    def redact(line):
+        if line not in lines:
+            lines[line] = f.public(line, limit=None)
+        return lines[line]
     def clean(value):
         if isinstance(value, str):
-            return '\n'.join(f.public(line, limit=None) for line in value.split('\n'))
+            return '\n'.join(redact(line) for line in value.split('\n'))
         if isinstance(value, list):
             return [clean(v) for v in value]
         if isinstance(value, dict):
@@ -1222,6 +1401,9 @@ EVIDENCE = " ｜依据："
 GOAL = " ｜用户目标："
 REPORT = {"outcome": "实测结果", "risk": "待核风险", "design": "方案设计",
           "implementation": "功能开发", "validation": "测试验证"}
+
+
+LAYERS = ("核心业务", "技术验证", "专项场景")
 
 
 def business_needs(spec, checks, phases):
@@ -1268,6 +1450,8 @@ def business_needs(spec, checks, phases):
                 current["problem" if key == "现状" else "goal"] = value
             elif key == "关联验收":
                 current["checks"].extend(links(value, standards, key))
+            elif key in LAYERS:
+                current.setdefault("layers", {})[key] = links(value, standards, key)
             elif key == "关联阶段":
                 current["phases"].extend(links(value, names, key))
             elif key == "场景示例" and value:
@@ -1431,6 +1615,7 @@ def split_results(f, docs, task, head, rows, value):
     seen=set()
     files={}
     statuses=None
+    verified={}
     for row in rows:
         f.require(isinstance(row,list) and len(row) in (6,7),"请提供主项、类别、结果名、状态、范围说明、实测序号及可选报告")
         n,kind,title,state,note,num=row[:6]
@@ -1439,8 +1624,8 @@ def split_results(f, docs, task, head, rows, value):
         title=value(2,source=row)
         note=value(4,source=row)
         trial=task["trials"][num-1]
-        f.require(kind in ("核心业务","技术验证","专项场景") and state in
-                  ("已验证","部分验证","未达标","待验证","待取舍") and title not in seen,
+        f.require(kind in LAYERS and state in
+                  ("已验证","部分验证","未达标","待验证","待取舍","缺数据","缺环境") and title not in seen,
                   "请核对类别、状态和重复结果名")
         seen.add(title)
         f.require(trial_items(task,trial[0])==[n] and trial[0] not in task["research"]
@@ -1449,17 +1634,29 @@ def split_results(f, docs, task, head, rows, value):
                   standard=task["checks"][n-1][1],basis=result_basis(task,n-1,num-1))
         if len(row)==7:
             name=value(6,source=row)
-            f.require(name.startswith(".delivery/evidence/files/"),"请引用项目已留存报告")
-            if name not in files:
-                files[name]=trial_digest(f,trial_file(f,docs,name))
-            item.update(file=name,digest=files[name])
+            if name.startswith("[实机 "):
+                if statuses is None:
+                    statuses = trial_status(f, docs, task, verified=verified)
+                run = verified.get(trial[0])
+                f.require(run and statuses[num-1] in PROOFS and name == "[实机 "+run["run"]+"]"
+                          and run["standard"] == item["standard"].partition(GOAL)[0],
+                          "请引用本项当前有效回执，按已证范围分列")
+                item["run"] = run["run"]
+            else:
+                f.require(name.startswith(".delivery/evidence/files/"),"请引用项目已留存报告")
+                if name not in files:
+                    files[name]=trial_digest(f,trial_file(f,docs,name))
+                item.update(file=name,digest=files[name])
         if state=="已验证":
             if "file" not in item and statuses is None:
-                statuses=trial_status(f,docs,task)
+                statuses=trial_status(f,docs,task,verified=verified)
             f.require(trial[1] in ("通过","部分通过") and
-                      ("file" in item or trial[1]=="通过" and statuses[num-1] in PROOFS),
+                      ("file" in item or "run" in item or trial[1]=="通过" and statuses[num-1] in PROOFS),
                       "已验证须引用同范围有效通过回执或已实测的独立报告")
         old=records.get(title,{})
+        if state in ("缺环境","缺数据"):
+            f.require(not old.get("confirmed") and old.get("state") not in ("未达标","待取舍","已验证"),
+                      "缺少外部条件不能覆盖失败、待定决定或已验证的结果")
         if old.get("confirmed") and dict(item,confirmed=old["confirmed"])==old:
             item=old
         records[title]=item
@@ -1467,7 +1664,42 @@ def split_results(f, docs, task, head, rows, value):
     return head.rstrip()+"\n分项结果："+json.dumps(list(records.values()),ensure_ascii=False)+"\n\n"
 
 
-def project_results(f, docs, task, view, evidence):
+def report_key(f, row):
+    name = row.get("file", "")
+    if (name.startswith(".delivery/evidence/files/") and row.get("digest")
+            and Path(name).suffix.lower() in (".md", ".txt", ".csv", ".png")):
+        return f.digest((name + "\0" + row["digest"]).encode())
+
+
+def result_report(f, docs, rid, key, picture=None):
+    task = requirements(docs, selected=rid)[rid]
+    row = next((x for x in task.get("_results", []) if report_key(f, x) == key), None)
+    f.require(row is not None, "报告已变化，请刷新")
+    path = trial_file(f, docs, row["file"])
+    f.require(path.is_file() and 0 < path.stat().st_size <= 8*1024*1024, "请从本机核对报告")
+    blob = path.read_bytes()
+    f.require(f.digest(blob) == row["digest"], "报告已变化，请复核")
+    images = {}
+    text = ""
+    if path.suffix.lower() == ".png":
+        images[path.name] = path.name
+    else:
+        text = "\n".join(f.public(line, limit=None) for line in blob.decode().splitlines())
+        if path.suffix.lower() == ".md":
+            for label, name in re.findall(r"\[([^\]\n]{0,120})\]\((?:\./)?([\w.-]+\.png)\)", text):
+                images.setdefault(name, label or name)
+    if picture is None:
+        return dict(text=text, folder=f.public(path.parent.name), images=[[label,name] for name,label in images.items()])
+    name = list(images)[int(picture)]
+    if name != path.name:
+        image = trial_file(f, docs, str(path.with_name(name).relative_to(docs.parent)))
+        f.require(image.is_file() and image.stat().st_size <= 8*1024*1024, "请核对报告附图")
+        blob = image.read_bytes()
+    f.require(blob.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"), "无效报告附图")
+    return blob
+
+
+def project_results(f, docs, task, view, evidence, verified=None):
     rows=task.get("_results")
     if not rows:
         return
@@ -1483,6 +1715,9 @@ def project_results(f, docs, task, view, evidence):
         item.update(check=n,trial=num)
         valid=(n and num and trial_items(task,name)==[n] and name not in past_trials(task)
                and name not in task["research"] and row["basis"]==result_basis(task,n-1,num-1))
+        if "run" in row:
+            run = (verified or {}).get(name)
+            valid = valid and run and evidence[num-1] in PROOFS and run["run"] == row["run"] and run["standard"] == row["standard"].partition(GOAL)[0]
         if "file" in row:
             path=row["file"]
             item["file"]=path
@@ -1492,11 +1727,13 @@ def project_results(f, docs, task, view, evidence):
                 except (ValueError,OSError):
                     files[path]=None
             valid=valid and files[path]==row["digest"]
+            if view is task and files[path]==row["digest"] and report_key(f,row):
+                item["reportKey"]=report_key(f,row)
         elif item["state"]=="已验证":
             valid=valid and evidence[num-1] in PROOFS
         if not valid:
             item["state"]="待复核"
-            if row["state"] in ("未达标","待取舍") and name not in past_trials(task):
+            if row["state"] in ("未达标","待取舍","缺数据","缺环境") and name not in past_trials(task):
                 item["unresolved"]=row["state"]
         elif row.get("confirmed"):
             item["confirmed"]=row["confirmed"]
@@ -1565,6 +1802,10 @@ def template(f,args):
     if not args:
         return dict(templates=list(TEMPLATES),examples=list(EXAMPLES))
     kind=args[0]
+    if kind.startswith("update/"):
+        topics=update_topics()
+        f.require(len(args)==1 and kind in topics,"请选择 "+", ".join(topics))
+        return dict(topic=kind,guide=topics[kind].splitlines())
     f.require(kind in TEMPLATES,"未知模板，请运行 delivery template")
     result=dict(kind=kind,fields=TEMPLATES[kind])
     if kind in CARD_FIELDS:
@@ -1574,7 +1815,7 @@ def template(f,args):
     if kind == "requirement":
         result.update(needs=[NEED_TEMPLATE], choices=[CHOICE_TEMPLATE])
         result["businessNeed"] = "### 业务需求 · 用户能做什么\n现状：遇到的问题\n期望：可观察的结果\n关联验收：主项唯一开头 ｜ 另一主项唯一开头"
-        result["optional"] = "needs 可含 examples 单行文字数组。关联阶段：阶段唯一开头。场景示例：操作 ｜ 期望结果。配套验收：共用回归项唯一开头。多条需求重复小节。"
+        result["optional"] = "checks 第四列可选核心业务（默认）、技术验证或专项场景。needs 可含 examples 单行文字数组。关联阶段：阶段唯一开头。场景示例：操作 ｜ 期望结果。配套验收：共用回归项唯一开头。多条需求重复小节。"
     if len(args)==2:
         f.require(args[1] in EXAMPLES,"未知示例类型")
         title,goal,action,expect=EXAMPLES[args[1]]
@@ -1662,12 +1903,14 @@ def decision_matches(text,quote):
         and item["answer"].strip()==quote for item in replies)
 
 
-def decision_source(f,docs,rid,thread,quote):
+def decision_source(f,docs,rid,thread,quote,*,feedback=False):
     """Verify authorship only on explicit writes. The agent checks meaning and scope."""
     f.require(isinstance(thread,str) and re.fullmatch("[a-f0-9-]{36}",thread)
               and (thread==current_thread() or any(t["id"]==thread and rid in t["tasks"]
                    for t in stored(docs,"threads.json"))),"请引用当前会话或本需求关联会话")
     base=Path(os.environ.get("CODEX_HOME") or Path.home()/".codex")/"sessions"
+    latest = None
+    exact_feedback = False
     for path in base.glob("*/*/*/rollout-*-"+thread+".jsonl"):
         if path.resolve()!=path:
             continue
@@ -1680,10 +1923,21 @@ def decision_source(f,docs,rid,thread,quote):
                 except ValueError:
                     continue
                 msg=event.get("payload",{})
-                if (event.get("type")=="response_item" and msg.get("type")=="message" and msg.get("role")=="user"
-                        and any(part.get("type")=="input_text" and decision_matches(part.get("text",""),quote)
-                                for part in msg.get("content",[]))):
-                    return event["timestamp"]
+                if event.get("type")!="response_item" or msg.get("type")!="message" or msg.get("role")!="user":
+                    continue
+                texts = [part["text"].strip() for part in msg.get("content",[])
+                         if part.get("type")=="input_text" and isinstance(part.get("text"),str)]
+                if any(decision_matches(text,quote) for text in texts):
+                    if not feedback:
+                        return event["timestamp"]
+                    exact_feedback = True
+                latest = texts[0] if len(texts)==1 else None
+    # An excerpt locates the full message only for feedback, never for approval.
+    if (feedback and latest and not latest.startswith(("<","#")) and len(latest.splitlines())==1
+            and len(quote)>=4 and latest.count(quote)==1 and decision_matches(latest,latest)):
+        return latest
+    if exact_feedback:
+        return quote
     raise ValueError("未核对到负责人原话，保留原缺口。先核对关联会话的完整消息或选项卡实际答复，不要求重复确认")
 
 
@@ -1796,8 +2050,8 @@ def past_trials(task):
 
 def record_scope(f, docs, head, task, data, value, ledger):
     """Resolve an earlier failure against a separate proof, or record a scoped owner decision."""
-    f.require(isinstance(data,dict) and set(data)<={"coverage","fixed","excluded","thread","quote","resolvedProposal"}
-              and (data.get("fixed") or data.get("excluded") or data.get("coverage")), "请指定修复或本次排除的实测组")
+    f.require(isinstance(data,dict) and set(data)<={"coverage","fixed","excluded","external","thread","quote","resolvedProposal"}
+              and (data.get("fixed") or data.get("excluded") or data.get("external") or data.get("coverage")), "请指定修复或本次排除的实测组")
     rows = task["trials"]
     runs = ledger.get(task["id"],[])
     latest = {r["environment"]:r for r in runs}
@@ -1809,12 +2063,29 @@ def record_scope(f, docs, head, task, data, value, ledger):
     def name_at(n):
         f.require(type(n) is int and 1<=n<=len(rows) and rows[n-1][0] in keys,"请核对正式实测序号")
         return rows[n-1][0]
-    if data.get("excluded"):
+    if data.get("excluded") or data.get("external"):
         thread = data.get("thread",current_thread())
         quote = value("quote",source=data,multiline=True) if "quote" in data else ""
         f.require(quote and len(quote)<=1200 and "## 验收项" not in quote and "## 证据与决定" not in quote,
                   "排除范围须引用明确的负责人决定")
         at = decision_source(f,docs,task["id"],thread,quote)
+    if data.get("external"):
+        f.require(isinstance(data["external"], list) and not task.get("signoff"), "请逐项列明外部条件")
+        active = {x["title"]:x for x in task.get("_results", [])}
+        removed = []
+        for entry in data["external"]:
+            f.require(isinstance(entry,list) and len(entry)==2, "请给出原分项标题和无法自行验证的原因")
+            title, reason = (value(i,source=entry) for i in range(2))
+            row = active.pop(title, None)
+            f.require(row and row["state"] in ("缺环境","缺数据") and not row.get("confirmed"),
+                      "仅可移出明确依赖外部条件的未确认分项，保留实际失败")
+            removed.append(dict(row, reason=reason))
+        log = json.loads(field(head,"外部核对")) if re.search("^外部核对：",head,re.M) else []
+        log.append(dict(at=at, thread=thread, quote=quote, items=removed))
+        head = re.sub(r"^(?:外部核对|分项结果)：.*\n","",head,flags=re.M).rstrip()
+        if active:
+            head += "\n分项结果："+json.dumps(list(active.values()),ensure_ascii=False)
+        head += "\n外部核对："+json.dumps(log,ensure_ascii=False)+"\n\n"
     coverage=data.get("coverage",[])
     f.require(isinstance(coverage,list),"覆盖关系须为列表")
     for item in coverage:
@@ -1868,6 +2139,9 @@ def record_scope(f, docs, head, task, data, value, ledger):
                                   if line.startswith("实机验收：")), "未找到早于复验的原失败快照")
                 record.update(status="已修复",target=target,targetKey=keys[target],run=proof["run"])
             else:
+                if data.get("external"):
+                    f.require(rows[item[0]-1][1]!="失败" and not any(x["source"]==name for x in active.values()),
+                              "外部核对不能移出实际失败或仍有在验分项的混合组")
                 f.require(rows[item[0]-1][1]!="通过","不能排除通过组或复验依据")
                 record.update(status="不纳入本次验收",thread=thread,quote=quote,at=at)
             old = records.get(name)
@@ -1956,6 +2230,17 @@ def step_trace(f, docs, task, ref):
     return clean_personal(f, result)
 
 
+def feasibility(task):
+    if not task.get("_results") or separated(task) or task.get("signoff"):
+        return
+    pending = [row["title"] for row in task.get("_results", []) if row["state"] in ("缺数据","缺环境")]
+    if pending:
+        return ("、".join(pending[:3])+f"（共 {len(pending)} 项）。先复用同版证据，能在授权范围内构造的样本由执行者验证。"
+                "无法构造或缺外部环境时，说明原因、影响和可验证的替代路径。"
+                "按已有决定用 trialScope.external 移出外部分项，纯外部组用 excluded。"
+                "混合组保留可测部分，实际失败不移出，不把现场条件交给负责人解决。")
+
+
 def planning_review(task, data):
     """Compare pre-development plans with the Dashboard's unique title links, not test results."""
     if task["state"] not in ("待确认","待开发") or not task["checks"]:
@@ -1981,7 +2266,7 @@ def planning_review(task, data):
     if missing:
         facts.append("未拆子项 "+brief(missing))
     if not trials:
-        facts.append("未登记正式自测计划")
+        facts.append("未登记正式自测计划，先核对数据能否构造、环境能否使用，外部依赖单列说明")
     else:
         # Before any run, proofItems can only associate an exact, unambiguous title.
         titles={}
@@ -2009,7 +2294,7 @@ def planning_review(task, data):
         if multi:
             facts.append("主项 "+brief(multi)+" 含多组验证，独立业务结果分条验收，按核心业务、技术验证、专项场景整理 results，区分正常入口、隔离反例及可复用证据，明确各自完成条件")
         if "trials" in data and any("trial"+str(i) not in task["cards"] for i,r in enumerate(task["trials"]) if r in trials):
-            facts.append("明确可用环境、操作、可核对的预期和证据，无法执行或代价过高时先说明影响并请负责人取舍")
+            facts.append("核对环境、可构造样本和预期，外部依赖单列说明，涉及承诺取舍时再请负责人决定")
     if facts:
         return ("本轮授权内有依据的遗漏直接补齐，暂不能补的说明原因和后续安排。"
                 "简单项不强拆，不代开工。"+"。".join(facts)+"。")
@@ -2045,6 +2330,15 @@ def lint_task(f,docs,t,*,files=False):
     def issue(code,text,level="warning"):
         issues.append(dict(code=code,level=level,message=text))
     pending=t["review"]["openDecisions"]
+    if not separated(t) and not t.get("signoff") and t["trials"]:
+        rows = formal_trials(t)
+        unresolved = [i for i,r in enumerate(t["trials"],1) if r in rows and len(trial_items(t,r[0])) != 1]
+        if unresolved:
+            issue("trial.links","核对实测与主项的关联（短名未唯一匹配，有效回执优先）："+"、".join(map(str,unresolved)), "info")
+        if hint := feasibility(t):
+            issue("trial.feasibility",hint,"info")
+        if mixed := split_candidates(t, t.get("results", t.get("_results", []))):
+            issue("trial.split","主项 "+"、".join(map(str,mixed))+" 如含独立结果，用 results 分列核心业务、技术验证、专项场景，复用已有证据", "info")
     if pending and t["state"] in ("待开发","待验收","已完成"):
         issue("decision.pending","仍有未决定事项 "+"、".join(pending)+"，请核对当前状态")
     if t["review"].get("previousReview") and t["review"].get("decisionKey"):
@@ -2240,7 +2534,7 @@ def progress_groups(f, task, entries):
 
 def update_steps(f, task, request, history):
     """Validate incremental edits. Reframing is handled independently."""
-    f.require(not set(request) - ({"resultAck","results","trialScope","defer","trialTargets","trialRefs","trialEnvironments","started","completion","recommendations","research","decisionReview","cards","trials","scopeReview","reframe","phases","op","id","revision","tradeoff","progress","groups","goals","next","token","supplement","decisions","alternatives"} | REPORT.keys()), "仅支持决策、补充说明、用户目标、子项、阶段说明、实测结果、风险和下一步")
+    f.require(not set(request) - ({"issue","resultAck","results","trialScope","defer","trialTargets","trialRefs","trialEnvironments","started","completion","recommendations","research","decisionReview","cards","trials","scopeReview","reframe","phases","op","id","revision","tradeoff","progress","groups","goals","next","token","supplement","decisions","alternatives"} | REPORT.keys()), "仅支持决策、补充说明、用户目标、子项、阶段说明、实测结果、风险和下一步")
     changes = request.get("groups", [])
     if "progress" in request:
         f.require("groups" not in request and "reframe" not in request, "子项进展与结构变更请分开核对")
@@ -2258,7 +2552,7 @@ def update_steps(f, task, request, history):
                   and not any(x in text for x in (GOAL, "## 验收项", "## 证据与决定", "敏感内容已省略", "\x00")),
                   "请填写脱敏单行用户目标")
         goals[index] = text
-    f.require(isinstance(changes, list) and ("resultAck" in request or "results" in request or "trialScope" in request or "defer" in request or "trialTargets" in request or "trialRefs" in request or "trialEnvironments" in request or "tradeoff" in request or "completion" in request or "recommendations" in request or "research" in request or "cards" in request or "trials" in request or "reframe" in request or "phases" in request or changes or goals or request.get("alternatives") or request.get("decisions") or "supplement" in request or "next" in request or REPORT.keys() & request.keys()), "缺少更新内容")
+    f.require(isinstance(changes, list) and ("issue" in request or "resultAck" in request or "results" in request or "trialScope" in request or "defer" in request or "trialTargets" in request or "trialRefs" in request or "trialEnvironments" in request or "tradeoff" in request or "completion" in request or "recommendations" in request or "research" in request or "cards" in request or "trials" in request or "reframe" in request or "phases" in request or changes or goals or request.get("alternatives") or request.get("decisions") or "supplement" in request or "next" in request or REPORT.keys() & request.keys()), "缺少更新内容")
     seen = set()
     for change in changes:
         f.require(isinstance(change, dict) and set(change) == {"index","steps"}, "请指定主项序号与子项")
@@ -2445,19 +2739,21 @@ def legacy_review_matches(events, task, scope, key):
     return False
 
 
-def checklist_delta(task):
+def checklist_delta(f, task, events):
     """Use the first saved pre-edit copy since the latest decision, even across multiple saves."""
     baseline = None
     answers = decision_answers(task["decisions"])
-    for event in reversed(task["timeline"]):
+    previous_spec = None
+    for event in reversed(events):
         # A CLI update can record the final decision and its checklist edits together.
         if "## 验收项\n" in event.get("before", ""):
             baseline = event["before"].split("## 验收项\n", 1)[1]
         if event.get("action") in ("decide", "reopen"):
             break
-        if "spec" in event:
+        if "spec" in event and event["spec"] != previous_spec:
+            previous_spec = event["spec"]
             try:
-                if decision_answers(decision_items(event["spec"])) != answers:
+                if decision_answers(decision_items(clean_personal(f, event["spec"]))) != answers:
                     break
             except ValueError:
                 break
@@ -2471,7 +2767,7 @@ def checklist_delta(task):
                 result.append((("子项", title, text), f"子项 {i}.{j}", text))
         return result
     try:
-        old = lines(*parse_checks(baseline, task["id"]))
+        old = lines(*parse_checks(clean_personal(f, baseline), task["id"]))
     except ValueError:
         return None
     new = lines(task["checks"], task["steps"])
@@ -2481,6 +2777,10 @@ def checklist_delta(task):
 
 
 def requirements(docs, active_only=False, *, selected=None, light=False):
+    files = _view_files.get()
+    active_key = (docs, "active")
+    if files is not None and active_only and not selected and not light and active_key in files:
+        return files[active_key]
     evolution=None
     trade_runs = None
     tasks = {}
@@ -2498,12 +2798,12 @@ def requirements(docs, active_only=False, *, selected=None, light=False):
         indexed.add(rid)
         if selected and selected != rid:
             continue
-        folder = docs / 'requirements' / rid
-        for label, link in [('SPEC', spec), ('CHECKLIST', check)]:
+        folder = requirement_dir(docs,rid)
+        for label, link in [('SPEC', spec), ('START' if organized(docs) else 'CHECKLIST', check)]:
             if not link.endswith(f'(requirements/{rid}/{label}.md)'):
                 raise ValueError('需求链接不匹配 ' + rid)
         contract = personal_text(folder / 'SPEC.md')
-        body = personal_text(folder / 'CHECKLIST.md')
+        body = personal_text(check_path(docs,rid))
         head, rest = body.split('## 验收项\n', 1)
         scope, history = rest.split('## 证据与决定\n', 1)
         state = field(head, '状态')
@@ -2542,6 +2842,9 @@ def requirements(docs, active_only=False, *, selected=None, light=False):
             apply_history(tasks[rid],records,trade_runs.get(rid,[]))
         if re.search("^实测暂缓：",head,re.M):
             tasks[rid]["conditions"]=current_conditions(tasks[rid],json.loads(field(head,"实测暂缓")))
+        if re.search("^外部核对：",head,re.M):
+            tasks[rid]["externalChecks"] = [dict(title=item["title"],reason=item["reason"],source=item["source"]) for event in json.loads(field(head,"外部核对"))
+                                              for item in event["items"]]
         if re.search("^分项结果：",head,re.M):
             tasks[rid]["_results"]=json.loads(field(head,"分项结果"))
         if re.search("^实测环境分组：",head,re.M):
@@ -2620,18 +2923,28 @@ def requirements(docs, active_only=False, *, selected=None, light=False):
             if set(meta) - {"bin", "reason", "previous", "removed", "at", "archiveAt"} or meta.get("bin", "") not in ("", "archive", "trash"):
                 raise ValueError('无效管理记录')
             tasks[rid].update(meta)
-    if not active_only and any(k not in tasks or not separated(tasks[k]) for k in shelf):
+    if not active_only and any(k not in tasks or not separated(tasks[k]) for k in shelf if not selected or k == selected):
         raise ValueError('归档索引与原件不一致')
-    if (not indexed and not shelf) or indexed | set(shelf) != {p.name for p in (docs/'requirements').glob('R*') if p.is_dir()}:
+    folders = {p.name for p in (docs/'requirements').glob('R*') if p.is_dir()}
+    if organized(docs):
+        archived = {p.name for p in (docs/'history').glob('R*') if p.is_dir()}
+        if (archived & folders or (archived!=set(shelf) and not (docs/"state/manage.pending.json").exists())):
+            raise ValueError("活动与归档目录不一致")
+        folders |= archived
+    if (not indexed and not shelf) or indexed | set(shelf) != folders:
         raise ValueError('索引与需求目录不一致')
+    if files is not None and not selected and not light:
+        # Capture the raw index before attaching removed items and projected results.
+        files[active_key] = deepcopy({k: t for k, t in tasks.items() if not separated(t)})
     if active_only:
         return {key: t for key, t in tasks.items() if not separated(t)}
     for rid, entries in stored(docs, "removed.json").items():
-        tasks[rid]["removed"] = entries
+        if not selected or selected == rid:
+            tasks[rid]["removed"] = entries
     return tasks
 
 
-def personal_model(f, root):
+def personal_model(f, root, checks=None):
     tasks = requirements(root/'.delivery')
     local = root/'.delivery'
     for task in tasks.values():
@@ -2667,9 +2980,17 @@ def personal_model(f, root):
         return path
 
     manifest = load('evidence/manifest.json')
+    def verify_file(path, name, expected):
+        f.require(f.digest(path.read_bytes()) == expected, '证据缺失或摘要变化 ' + name)
+
     for name, expected in manifest.items():
         path = proof(name)
-        f.require(path.is_file() and f.digest(path.read_bytes()) == expected, '证据缺失或摘要变化 ' + name)
+        f.require(path.is_file(), '证据缺失或摘要变化 ' + name)
+        if checks is not None and path.stat().st_size >= 65536:
+            pool, pending = checks
+            pending.append(pool.submit(verify_file, path, name, expected))
+        else:
+            verify_file(path, name, expected)
     missing = load('evidence/missing.json')
     entries = load('evidence/index.json')
     f.require(set(missing) == {k for k, v in entries.items() if v is None}, '证据缺口与索引不一致')
@@ -2694,7 +3015,7 @@ def personal_model(f, root):
             if not re.fullmatch(r'[\d-]+/\d+/receipt.json',name):
                 raise ValueError('归档路径无效')
             batches.append(dict(path=name, count=len(json.loads(personal_text(local/'archives'/name)))))
-    return clean_personal(f, dict(tasks=list(tasks.values()), threads=threads, batches=batches,
+    return clean_personal(f, dict(tasks=list(tasks.values()), threads=threads, batches=batches, organized=organized(local),
                       missing=sorted(missing), total=len(entries), files=len(manifest),
                       proofs=[[k, quote('../evidence/' + v)] for k,v in entries.items() if v]))
 
@@ -2764,10 +3085,17 @@ def managed_revision(f, root, selected=None):
              "state/trial-runs.json", "state/screens.json", "state/evolution.json", "state/changes.json", "state/removed.json", "state/shelved.json", "state/links.json", "state/claims.json", "state/sources.json", "evidence/index.json",
              "evidence/manifest.json", "evidence/missing.json", "archives/index.json")]
     paths.append(docs / "project.local.json")
-    for folder in sorted((docs / "requirements").glob("R[0-9]*")):
+    folders = list((docs / "requirements").glob("R[0-9]*"))
+    if organized(docs):
+        paths.append(docs/"state/layout.json")
+        folders.extend((docs/"history").glob("R[0-9]*"))
+    for folder in sorted(folders):
         if selected and folder.name != selected:
             continue
-        paths.extend([folder / "SPEC.md", folder / "CHECKLIST.md"])
+        paths.extend([folder / "SPEC.md", check_path(docs,folder.name)])
+        records = record_path(folder/"CHECKLIST.md")
+        if records.exists() or records.is_symlink():
+            paths.append(records)
     paths.extend(agent_sources(f, root))
     version = {}
     for path in paths:
@@ -2827,7 +3155,7 @@ def spec_references(rid, spec):
 
 
 def reference_text(f, docs, rid, number):
-    spec = personal_text(docs / "requirements" / rid / "SPEC.md")
+    spec = personal_text(requirement_dir(docs,rid) / "SPEC.md")
     names = spec_references(rid, spec)
     f.require(0 <= number < len(names), "无效参考资料")
     path = docs / "reference" / rid / names[number]
@@ -2981,14 +3309,14 @@ def project_trials(f, docs, task, view):
     verified={}
     ledger=stored(docs,"trial-runs.json")
     evidence=trial_status(f,docs,task,ledger=ledger,verified=verified)
-    project_results(f,docs,task,view,evidence)
+    project_results(f,docs,task,view,evidence,verified)
     effective=checked_scope(task,evidence)
     if task["trials"] and (view is not task or not separated(task)):
-        finish=finish_from_proofs(task,evidence,verified,view.get("results",[]))
+        finish=finish_from_proofs(task,evidence,verified,view.get("results",[]),ledger.get(task["id"],[]))
         if view is task:
             view["finish"]=clean_personal(f,finish)
         else:
-            for key in ("reviewableItems","reuse"):
+            for key in ("reviewableItems","reuse","attention","splitReview"):
                 if key in finish:
                     view[key]=finish[key]
     for key in ("trialHistory","trialCoverage"):
@@ -3043,6 +3371,10 @@ def project_trials(f, docs, task, view):
         if view is task:
             view["currentImages"]=verified
     view["trialEvidence"]=evidence
+    if task.get("externalChecks") and view is not task:
+        view["externalChecks"]=task["externalChecks"]
+    if view is not task and (hint := feasibility(task)):
+        view["feasibility"]=hint
     if task.get("conditions"):
         view["trialConditions"]=condition_view(task,evidence)
     if task.get("research"):
@@ -3123,13 +3455,30 @@ def trial_status(f, docs, task, *, ledger=None, verified=None):
 def trial_finish(f,docs,task):
     """A complete evidence set never signs off a business acceptance item."""
     runs={}
-    statuses=trial_status(f,docs,task,verified=runs)
+    ledger=stored(docs,"trial-runs.json")
+    statuses=trial_status(f,docs,task,ledger=ledger,verified=runs)
     view={}
-    project_results(f,docs,task,view,statuses)
-    return finish_from_proofs(task,statuses,runs,view.get("results",[]))
+    project_results(f,docs,task,view,statuses,runs)
+    return finish_from_proofs(task,statuses,runs,view.get("results",[]),ledger.get(task["id"],[]))
 
 
-def finish_from_proofs(task,statuses,runs,results=()):
+def split_candidates(task, results):
+    """Find mixed scopes for author review. No inference about business outcomes."""
+    mapped = {}
+    for row in formal_trials(task):
+        ids = trial_items(task, row[0])
+        if len(ids) == 1:
+            mapped.setdefault(ids[0], []).append(row[1])
+    listed = {x["check"] for x in results if x.get("check") and x["state"] != "待复核"}
+    for x in results:
+        if "standard" in x:
+            listed.update(i for i, row in enumerate(task["checks"], 1) if row[1] == x["standard"])
+    return [n for n, states in mapped.items() if n not in listed and
+            "部分通过" in states and (len(states)>1 or len(task["steps"][n-1])>1)]
+
+
+def finish_from_proofs(task,statuses,runs,results=(),records=()):
+    previous = {r["environment"]:r["standard"] for r in records}
     issues=[]
     proofs=[]
     task=checked_scope(task,statuses)
@@ -3138,6 +3487,11 @@ def finish_from_proofs(task,statuses,runs,results=()):
     passed_by_item={}
     blocked=set()
     planned={}
+    groups={}
+    def track(label, number):
+        numbers = groups.setdefault(label, [])
+        if number not in numbers:
+            numbers.append(number)
     for i,(row,status) in enumerate(zip(task["trials"],statuses,strict=True)):
         if row[0] in skip:
             continue
@@ -3161,7 +3515,25 @@ def finish_from_proofs(task,statuses,runs,results=()):
             ids=trial_items(task,row[0])
             if row[0] in runs:
                 ids=[standards.index(runs[row[0]]["standard"])+1]
-            blocked.update(ids or range(1,len(standards)+1))
+            elif row[0] in previous:
+                # Stale bindings may hold back a candidate, never grant credit.
+                ids = sorted(set(ids) | {n for n, title in enumerate(standards, 1)
+                                         if title == previous[row[0]]})
+            # Unknown ownership blocks signoff. Only identified candidates block item review.
+            blocked.update(ids)
+            gap["items"] = ids
+            if len(ids) != 1:
+                track("待关联", i+1)
+            if row[1] == "失败":
+                track("实测失败", i+1)
+            elif row[1] == "待复验":
+                track("待复验", i+1)
+            elif row[1] == "未验证":
+                track("未验证", i+1)
+            elif row[1] == "部分通过":
+                track("部分覆盖", i+1)
+            if status not in PROOFS and row[1] != "未验证":
+                track("证据待核", i+1)
             coverage=task.get("trialCoverage",{}).get(row[0])
             if coverage:
                 gap["remaining"]=coverage["remaining"]
@@ -3172,17 +3544,33 @@ def finish_from_proofs(task,statuses,runs,results=()):
             passed_by_item.setdefault(standards.index(runs[row[0]]["standard"])+1,[]).append(i+1)
     # An explicit failure or pending choice cannot be hidden by changing its category.
     for item in results:
-        if item["state"] not in ("未达标","待取舍") and not item.get("unresolved"):
+        # A current, explicitly unfinished sub-result contradicts a broad pass.
+        conflict = (item["state"] in ("待验证","部分验证") and item["check"] in passed_by_item
+                    and item["trial"] in passed_by_item[item["check"]])
+        if (item.get("unresolved") or item["state"]) in ("缺环境","缺数据"):
+            track(item.get("unresolved") or item["state"], item["trial"])
             continue
-        blocked.update([item["check"]] if item["check"] else range(1,len(standards)+1))
+        if not conflict and item["state"] not in ("未达标","待取舍") and not item.get("unresolved"):
+            continue
+        if item["check"]:
+            blocked.add(item["check"])
+        if item["trial"]:
+            blocked.update(trial_items(task,task["trials"][item["trial"]-1][0]))
+        track("分项待核" if conflict else item.get("unresolved") or item["state"], item["trial"])
         gap=next((g for g in issues if g["number"]==item["trial"]),None)
         if gap is None:
-            gap=dict(number=item["trial"],environment=task["trials"][item["trial"]-1][0] if item["trial"] else "原实测已变化",reasons=[])
+            gap=dict(number=item["trial"],items=[item["check"]] if item["check"] else [],environment=task["trials"][item["trial"]-1][0] if item["trial"] else "原实测已变化",reasons=[])
             issues.append(gap)
         gap["reasons"].append(item["state"]+" · "+item["title"])
     ready=bool(formal_trials(task)) and not issues
     result=dict(ready=ready,conclusion="所列实测通过且材料齐全，业务验收仍需单独确认" if ready else
                 "实机验收未完成" if formal_trials(task) else "尚无实测记录",gaps=issues,proofs=proofs)
+    if groups:
+        result["attention"] = groups
+    if hint := feasibility(task):
+        result["feasibility"] = hint
+    if mixed := split_candidates(task, results):
+        result["splitReview"] = mixed
     reusable={str(i):passed_by_item[n] for i,n in planned.items() if n in passed_by_item}
     if reusable:
         result["reuse"]=reusable
@@ -3437,9 +3825,25 @@ def capture(f, root, rid, request=None, *, run=None, checkout=None):
     return dict(key=key,id=rid)
 
 
-def editor_view(f, root):
+def editor_view(f, root, *, compact=False):
     rev = managed_revision(f, root)
-    model = personal_model(f, root)
+    token = _view_files.set({})
+    try:
+        # Hash attachments alongside view preparation, never release an unchecked view.
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            pending = []
+            model = _editor_model(f, root, rev, compact, (pool, pending))
+            for job in pending:
+                job.result()
+    finally:
+        _view_files.reset(token)
+    if rev != managed_revision(f, root):
+        raise StaleEdit("读取期间资料已更新，请重新载入")
+    return model
+
+
+def _editor_model(f, root, rev, compact, checks):
+    model = personal_model(f, root, checks)
     config = f.read(f.config_path(root))
     model.update(revision=rev, project=f.public(config["project"]), current=None)
     sources = agent_sources(f, root)
@@ -3453,24 +3857,191 @@ def editor_view(f, root):
         if not separated(task):
             task["lint"]=clean_personal(f,lint_task(f,root/".delivery",task))
         task["screens"] = clean_personal(f, screens.get(task["id"],[]))
-        task["timeline"] = clean_personal(f, evolution.get(task["id"], []))
-        folder = root / ".delivery/requirements" / task["id"]
+        events = evolution.get(task["id"], [])
+        if compact:
+            task["hasTimeline"] = bool(events)
+            if sources:
+                task["reviews"] = clean_personal(f, [
+                    dict(at=e["at"], review=e["review"]) for e in events if e.get("review")])
+        else:
+            task["timeline"] = clean_personal(f, events)
+        folder = requirement_dir(root/".delivery",task["id"])
         if task["decisions"] and not task["review"]["openDecisions"] and not separated(task):
-            task["checkDelta"] = checklist_delta(task)
-        retired = retired_texts(task["timeline"])
+            task["checkDelta"] = checklist_delta(f, task, events)
+        retired = set(clean_personal(f, list(retired_texts(events))))
         task["lockedRemoved"] = [i for i,(_,entry) in enumerate(task.get("removed",[]))
                                  if entry[1].partition(GOAL)[0] in retired]
         if any(item["answer"] for item in task["decisions"]):
             task["readingSpec"]=reading_spec(task["spec"])
         task["references"] = spec_references(task["id"], task["spec"])
-        task["modified"] = max((folder / name).stat().st_mtime_ns // 1000000
-                               for name in ("SPEC.md","CHECKLIST.md"))
+        task["modified"] = max(path.stat().st_mtime_ns // 1000000
+                               for path in (folder/"SPEC.md",check_path(root/".delivery",task["id"])))
     status = f.scan(root)
     model["alerts"] = f.project_view(status["alerts"])
     model["current"] = current_requirement(f, root, status, model)
-    if rev != managed_revision(f, root):
-        raise StaleEdit("读取期间资料已更新，请重新载入")
     return model
+
+
+def timeline_view(f, root, rid, revision):
+    docs = root / ".delivery"
+    folder = requirement_dir(docs,rid)
+    f.require(re.fullmatch(r"R[0-9]+", rid) and folder.resolve() == folder and folder.is_dir(), "无效需求")
+    if revision != managed_revision(f, root):
+        raise StaleEdit("资料已更新，请重新载入")
+    events = stored(docs, "evolution.json").get(rid, [])
+    if revision != managed_revision(f, root):
+        raise StaleEdit("读取期间资料已更新，请重新载入")
+    return clean_personal(f, events)
+
+
+# Derived reading views. Only the existing project records participate in business decisions.
+def reading_paths(docs, rid):
+    if organized(docs):
+        folder = requirement_dir(docs,rid)
+        return [folder/name for name in ("START.md","OPEN.md","verification.json")] + [
+            docs/"history/snapshots"/rid/"snapshot.json"]
+    current = docs/"current"/rid
+    return [current/name for name in ("START.md","OPEN.md","SPEC.md","verification.json")] + [
+        docs/"history"/rid/"snapshot.json"]
+
+
+def result_summary(rows):
+    counts = {}
+    for row in rows:
+        group = counts.setdefault(row["kind"], {})
+        state = row["state"]
+        group[state] = group.get(state, 0)+1
+    return counts
+
+
+def reading_text(task, rows):
+    rid, title, owner = task["id"], task["title"], task["owner"]
+    start = [f"# {rid} · {title} · {task['state']}", owner.get("goal",""), "## 下一步",task["next"]]
+    for key in ("implementation","risk"):
+        if owner.get(key):
+            start.append(("摘要待核 · " if key in task.get("summaryReview",[]) else "")+owner[key])
+    if task.get("completionStale"):
+        start.append("原完成依据已变化，须复核。")
+    for item in task.get("feedback",[]):
+        start.append(f"- 主项 {item['item']} 待整改复核 · {item['message']}")
+    for item in task["decisions"]:
+        if not item["answer"]:
+            start.append("- 待决定 · "+item["question"])
+    if task.get("pendingNote"):
+        start.append(str(task["pendingNote"]))
+    if task.get("tradeoff"):
+        start.append("取舍 · "+task["tradeoff"]["status"])
+    if task.get("signoff"):
+        start.append("签收结论 · "+task["signoff"].get("conclusion","见验收回执"))
+    start += ["## 分项结果（不代签收）"]
+    for kind, counts in result_summary(rows).items():
+        start.append(f"- {kind} {sum(counts.values())} 项 · "+ "，".join(f"{s} {n}" for s,n in counts.items()))
+    review = sum(r["state"]=="待复核" for r in rows)
+    if review:
+        start.append(f"合计 {review} 项待复核，按变化核对原依据。")
+    held = [r for r in rows if r["state"]=="待验证" and r["note"].startswith("【已决定暂缓】")]
+    if held:
+        start.append("已登记暂缓，保留未验状态 · "+"、".join(r["title"] for r in held))
+    opened = ["# 未结事项 · "+rid]
+    for item in task.get("feedback",[]):
+        opened.append(f"- 主项 {item['item']} 待整改复核 · {item['message']}")
+    for r in rows:
+        if r["state"]=="已验证":
+            continue
+        line = f"- 主项 {r['check'] or '待关联'} · {r['kind']} · {r['state']} · {r['title']} · {r['note']}"
+        if r.get("unresolved"):
+            line += "（原记录："+r["unresolved"]+"）"
+        if r.get("unresolved",r["state"]) in ("未达标","待取舍","失败"):
+            start.append(line)
+        opened.append(line)
+    outside = task.get("externalChecks",[])
+    if outside:
+        start.append(f"另列 {len(outside)} 项外部条件，不计作通过。")
+        opened += ["## 外部条件"]+["- "+r["title"]+" · "+r["reason"] for r in outside]
+    opened.append("## 原验收主项 · 未勾选不等于失败")
+    for i,(ok,text) in enumerate(task["checks"],1):
+        if not ok:
+            opened.append(f"- {i}. "+text.partition(GOAL)[0])
+    start += ["## 约束", *task["boundaries"].values()]
+    spec = task["spec"]
+    guide = spec_guide(spec,rid)
+    if guide.get("开头摘录"):
+        start.append(guide["开头摘录"])
+    start.append(f"按需读 OPEN.md、SPEC.md。按主项查 delivery update {rid} --item N，完整原文与原编号见 ../../requirements/{rid}/。")
+    contract = [f"# {title}","[完整规格与原始依据](../../requirements/"+rid+"/SPEC.md) · 摘录不替代原文，历史不续权。"]
+    if guide.get("开头摘录"):
+        contract.append(guide["开头摘录"])
+    contract += [owner.get("problem",""),owner.get("goal",""),*task["boundaries"].values()]
+    for item in (task.get("needs") or {}).get("items",[]):
+        contract.extend(["## "+item["title"],item.get("problem",""),item.get("goal","")])
+    for item in task["decisions"]:
+        contract.append(f"- {item['key']} {item['question']} · "+(item["answer"] or "待决定"))
+    contract += ["## 原文定位"]+[f"- 第 {number} 行 · {label}" for number,label in guide.get("章节起行",[])]
+    return tuple("\n".join(filter(None,lines))+"\n" for lines in (start,opened,contract))
+
+
+def reading_files(f, root, task):
+    docs, rid = root/".delivery", task["id"]
+    paths = reading_paths(docs,rid)
+    snapshot = {k:task[k] for k in ("spec","history","phases","trials","steps","checks","decisions","state","reason") if k in task}
+    snapshot["timelineSource"] = ("../../../" if organized(docs) else "../../")+"state/evolution.json"
+    def record(data):
+        return json.dumps({"generatedBy":"delivery","id":rid,**clean_personal(f,data)},ensure_ascii=False,indent=2)+"\n"
+    files = {paths[-1]:record(snapshot)}
+    if separated(task):
+        return {**files,**dict.fromkeys(paths[:-1])}
+    view = {}
+    if task["trials"]:
+        project_trials(f,docs,task,view)
+    rows = view.get("results",[])
+    text = reading_text(task, rows)
+    for path,body in zip(paths[:-2],text):
+        files[path]=clean_personal(f,body)+"\n<!-- delivery:generated · 只读快照，写入或验收前以项目命令复核 -->\n"
+    files[paths[-2]]=record(dict(checks=task["checks"],results=rows,
+        externalChecks=task.get("externalChecks",[]),feedback=task.get("feedback",[])))
+    return files
+
+
+def publish_reading(f, root, task, journal, pending):
+    docs = root/".delivery"
+    rid = task["id"]
+    edits = {}
+    hashes = stored(docs,"reading.json")
+    originals = {}
+    for path,body in reading_files(f,root,task).items():
+        f.require(path.resolve()==path and not path.is_symlink(),"阅读目录不能使用链接")
+        before = path.read_bytes() if path.exists() else None
+        if before == (body.encode() if body is not None else None):
+            continue
+        if before is not None:
+            expected = hashes.get(rid,{}).get(path.name)
+            f.require(expected and f.digest(before)==expected,"阅读文件有独立改动，请先保留并核对 "+path.name)
+        originals[path] = before
+        edits[path] = body
+    if not edits:
+        return
+    for path,body in edits.items():
+        if body is None:
+            hashes[rid].pop(path.name,None)
+        else:
+            hashes.setdefault(rid,{})[path.name]=f.digest(body.encode())
+    edits[docs/"state/reading.json"]=json.dumps(hashes,ensure_ascii=False,sort_keys=True)+"\n"
+    for path,body in edits.items():
+        f.require(path.resolve()==path,"阅读路径异常")
+        if path in originals:
+            f.require((path.read_bytes() if path.exists() else None)==originals[path],"阅读文件已变化")
+        pending["files"][str(path.relative_to(docs))]=dict(
+            before=path.read_bytes().decode() if path.exists() else None,
+            after=f.digest(body.encode()) if body is not None else None)
+    f.save(journal,pending)
+    for path,body in edits.items():
+        entry=pending["files"][str(path.relative_to(docs))]
+        f.require(path.resolve()==path and (path.read_bytes() if path.exists() else None)==
+                  (entry["before"].encode() if entry["before"] is not None else None),"阅读文件已变化")
+        if body is None:
+            path.unlink()
+        else:
+            f.atomic(path,body)
 
 
 def recover_edit(f, root):
@@ -3484,12 +4055,15 @@ def recover_edit(f, root):
     f.require(re.fullmatch(r"R[0-9]+", rid) and data["workspace"] == f.project_key(root),
               "恢复记录与项目不匹配")
     docs = root / ".delivery"
-    folder = docs / "requirements" / rid
+    folder = requirement_dir(docs,rid)
+    if "move" in data:
+        relocate(f,docs,rid,*data["move"])
+        folder = requirement_dir(docs,rid)
     f.require(folder.resolve() == folder, "恢复路径不可为链接")
     pending = []
     for name, entry in data["files"].items():
         path = docs / name
-        f.require(path in (docs / "CHECKLIST.md", folder / "SPEC.md", folder / "CHECKLIST.md",
+        f.require(path in (*reading_paths(docs,rid), docs/"state/reading.json", docs / "CHECKLIST.md", folder / "SPEC.md", check_path(docs,rid), record_path(folder/"CHECKLIST.md"),
                            docs / "state/trial-runs.json", docs / "state/evolution.json", docs / "state/changes.json", docs / "state/removed.json", docs / "state/shelved.json",
                            docs / "state/threads.json")
                   and path.resolve() == path, "恢复路径越界")
@@ -3497,9 +4071,10 @@ def recover_edit(f, root):
         current = path.read_bytes() if path.exists() else None
         if current == (None if before is None else before.encode()):
             continue
-        f.require(current is not None and f.digest(current) == entry["after"],
+        f.require(entry["after"] is not None or path in reading_paths(docs,rid)[:-1], "恢复删除路径越界")
+        f.require((f.digest(current) if current is not None else None) == entry["after"],
                   "中断后原件有其他变动，请先人工核对管理记录")
-        f.require(before is not None or (data["new"] and path.parent == folder) or path.parent == docs / "state", "不可移除已有原件")
+        f.require(before is not None or path in reading_paths(docs,rid) or (data["new"] and (path.parent == folder or path==check_path(docs,rid))) or path.parent == docs / "state", "不可移除已有原件")
         pending.append((path, before))
     for path, before in reversed(pending):
         if before is None:
@@ -3508,12 +4083,19 @@ def recover_edit(f, root):
             f.atomic(path, before)
     if data["new"] and folder.is_dir():
         folder.rmdir()
+        if organized(docs):
+            state_dir = check_path(docs,rid).parent
+            if state_dir.is_dir() and not any(state_dir.iterdir()):
+                state_dir.rmdir()
     journal.unlink()
 
 
 def commit_edit(f, root, rid, new, changes, request, checkout=None):
     docs = root / ".delivery"
-    folder = docs / "requirements" / rid
+    folder = requirement_dir(docs,rid)
+    check = check_path(docs,rid)
+    if check in changes and record_path(check) not in changes:
+        pack_check(check, changes[check], changes, explicit=new)
     files = {}
     for path, content in changes.items():
         f.require(path.resolve() == path and not path.is_symlink(), "写入路径异常")
@@ -3524,6 +4106,8 @@ def commit_edit(f, root, rid, new, changes, request, checkout=None):
             }
     claims = f.read(f.state(root) / "claims.json", {})
     paths = [".delivery/" + name for name in files if not name.startswith("state/")]
+    if organized(docs) and str(check.relative_to(docs)) in files:
+        paths.append(f".delivery/requirements/{rid}/CHECKLIST.md")
     supplied = request.get("token")
     matched = False
     for holder in claims.values():
@@ -3538,8 +4122,9 @@ def commit_edit(f, root, rid, new, changes, request, checkout=None):
         raise StaleEdit("保存前资料已更新，请重新载入")
     journal = f.state(root) / "manage.pending.json"
     f.require(not journal.is_symlink() and not journal.exists(), "上次写入中断，请重新启动管理入口")
-    f.require(not new or not folder.exists(), "需求目录已存在")
-    f.save(journal, dict(id=rid, new=new, files=files, workspace=f.project_key(root)))
+    f.require(not new or (not folder.exists() and not check.exists()), "需求目录已存在")
+    pending = dict(id=rid,new=new,files=files,workspace=f.project_key(root))
+    f.save(journal, pending)
     try:
         if new:
             folder.mkdir(mode=0o700)
@@ -3550,8 +4135,25 @@ def commit_edit(f, root, rid, new, changes, request, checkout=None):
                     != (None if before is None else before.encode())):
                 raise StaleEdit("原件发生变化，已停止保存")
             f.atomic(path, changes[path])
-        requirements(docs)
+        saved = requirements(docs)
+        if rid in saved:
+            publish_reading(f,root,saved[rid],journal,pending)
+            if organized(docs):
+                target=docs/("history" if separated(saved[rid]) else "requirements")/rid
+                if target!=folder:
+                    f.require(folder.resolve()==folder and target.resolve()==target and not target.exists(),
+                              "需求目录已存在或路径异常")
+                    pending["move"]=[folder.parent.name,folder.stat().st_ino,check.stat().st_ino]
+                    f.save(journal,pending)
+                    relocate(f,docs,rid,target.parent.name,*pending["move"][1:])
         journal.unlink()
+        if rid in saved and separated(saved[rid]) and not organized(docs):
+            current=docs/"current"/rid
+            if current.resolve()==current and current.is_dir():
+                try:
+                    current.rmdir()
+                except OSError:
+                    pass  # Unmanaged files stay in place.
     except Exception:
         recover_edit(f, root)
         raise
@@ -3599,19 +4201,28 @@ def expand_needs(f, data):
         examples = group.get("examples", [])
         f.require(isinstance(examples, list), "examples 请用场景示例单行文字列表")
         refs = []
+        layers = {}
         for row in group["checks"]:
+            kind = "核心业务"
+            if isinstance(row, list) and len(row) == 4:
+                kind = row[3]
+                f.require(kind in LAYERS, "类别请选择核心业务、技术验证或专项场景")
+                row = row[:3]
             scene, action, expected = triple(row, CARD_FIELDS["acceptance"])
             ref = scene + "。"
             f.require("｜" not in scene and ref not in refs, "同一目标内场景短名不能重复或含全角竖线")
             refs.append(ref)
+            layers.setdefault(kind, []).append(ref)
             if ref in seen:
-                f.require(seen[ref] == (action, expected), "不同验收请区分场景短名：" + scene)
+                f.require(seen[ref] == (action, expected, kind), "不同验收请区分场景短名：" + scene)
                 continue
-            seen[ref] = (action, expected)
+            seen[ref] = (action, expected, kind)
             cards.append(["acceptance", len(standards), scene, action, expected])
             standards.append(ref + expected)
         sections.append(f"### 业务需求 · {text(group['title'])}\n现状：{text(group['problem'])}\n"
                         f"期望：{text(group['goal'])}\n关联验收：" + " ｜ ".join(refs))
+        if set(layers) != {"核心业务"}:
+            sections.extend(k+"："+" ｜ ".join(v) for k,v in layers.items())
         sections.extend("场景示例：" + text(example) for example in examples)
     if choices:
         sections.append("## 需要负责人决定")
@@ -3640,7 +4251,7 @@ def new_requirement(f, root, data=None):
         revision = managed_revision(f, root)
         active = requirements(docs, active_only=True)
         f.require(revision == managed_revision(f, root), "读取期间项目已变化")
-        return dict(revision=revision, canLink=bool(thread), needs=[NEED_TEMPLATE], choices=[CHOICE_TEMPLATE], active=clean_personal(f, {
+        return dict(revision=revision, canLink=bool(thread), needs=[NEED_TEMPLATE], choices=[CHOICE_TEMPLATE], checkLayers=LAYERS, active=clean_personal(f, {
             rid: dict(title=t["title"], state=t["state"], goal=t["owner"].get("goal", ""))
             for rid, t in active.items()}))
     f.require(thread, "无法识别当前 Codex 会话，请在项目会话中发起，未创建")
@@ -3662,6 +4273,122 @@ def new_requirement(f, root, data=None):
     elif hint := grouping_hint(needs):
         result["needReview"] = [hint]
     return dict(result, linked=True, state="待确认", total=len(checks))
+
+
+def spec_guide(spec, rid):
+    """Index original lines, without assigning priority to headings or rewriting the contract."""
+    lines = spec.rstrip("\n").split("\n")
+    headings = []
+    intro = []
+    fields = ("使用场景：", "交付目标：", *(label+"：" for label in BOUNDARIES.values()))
+    fence = ""
+    for number, line in enumerate(lines[1:], 2):
+        if fence:
+            if line.strip().startswith(fence) and not line.strip().strip(fence[0]):
+                fence = ""
+            continue
+        marker = re.match(r" {0,3}(`{3,}|~{3,})", line)
+        if marker:
+            fence = marker[1]
+        elif re.match(r"^#{1,6}\s+", line):
+            headings.append([number, line.lstrip("# ").strip()[:60]])
+        elif not headings and line.strip() and not line.startswith(fields):
+            intro.append(line)
+    guide = dict(lines=len(lines), read=f"按需读原文行号 delivery update {rid} --spec-lines 起:止。目录仅定位，历史内容不续权。")
+    if intro:
+        lead = "\n".join(intro)
+        guide["开头摘录"] = lead if len(lead)<=420 else lead[:420]+"…（未完）"
+    if headings:
+        guide["章节起行"] = headings[:16]
+        if len(headings)>16:
+            guide["未列章节数"] = len(headings)-16
+    return guide
+
+
+def spec_excerpt(f, spec, span):
+    lines = spec.rstrip("\n").split("\n")
+    match = re.fullmatch(r"([1-9][0-9]*):([1-9][0-9]*)", span)
+    f.require(match, "按 SPEC 原文行号读取，例如 --spec-lines 2:8")
+    start, end = map(int, match.groups())
+    f.require(start<=end<=len(lines), f"请核对起止行，SPEC 共 {len(lines)} 行")
+    return dict(lines=len(lines), span=span, text="\n".join(lines[start-1:end]))
+
+
+def focus_view(row, rid):
+    """Project only current facts. Never infer a pass from a count or a missing link."""
+    view = {k:v for k,v in row.items() if k not in {
+        "spec","steps","checks","cards","trialRefs","trials","trialEvidence","results",
+        "externalChecks","trialHistory","businessScreens","trialEntry","specHash","checkHash"}}
+    if row.get("spec"):
+        view["specGuide"] = spec_guide(row["spec"], rid)
+        for label in ("交付目标","使用场景"):
+            match=re.search("^"+label+"：(.+)$",row["spec"],re.M)
+            if match:
+                view[label]=match[1]
+    if row.get("owner"):
+        view["owner"]=dict(row["owner"])
+        for key,label in (("goal","交付目标"),("problem","使用场景")):
+            if label in view and view["owner"].get(key)==view[label]:
+                view["owner"].pop(key)
+    if row.get("checks"):
+        view["items"] = {str(i):row.get("cards",{}).get("acceptance"+str(i-1),[text.partition(GOAL)[0]])[0]
+                         for i,(_,text) in enumerate(row["checks"],1)}
+    counts = result_summary(row.get("results",[]))
+    pending = []
+    for item in row.get("results",[]):
+        state = item["state"]
+        if state!="已验证":
+            pending.append([item["check"],item["title"],state])
+    if counts:
+        view.update(resultCounts=counts, outstanding=pending, reviewTotal=sum(group.get("待复核",0) for group in counts.values()))
+    if row.get("externalChecks"):
+        view["externalCount"]=len(row["externalChecks"])
+    if row.get("trialHistory"):
+        view["pastGroups"]=[i for i,r in enumerate(row["trials"],1) if r[0] in row["trialHistory"]]
+    if not row.get("trials"):
+        view["trials"]=[]
+    if row.get("steps"):
+        view["openSteps"]=open_steps(row)
+    view["details"]=(f"按主项或实测组读标准、当前结果与证据：delivery update {rid} --item N 或 --trial N。"
+                     f"主项 0 表示关联待核。子项沿革用 --step N.M，完整资料用 --full。")
+    return view
+
+
+def item_view(f, docs, row, rid, number, by_trial=False):
+    trials = row["trials"]
+    checks = row["checks"]
+    f.require(1<=number<=len(trials if by_trial else checks),"请核对主项或实测组序号，从 1 起算")
+    past = row.get("trialHistory",{})
+    runs = {x["environment"]:x for x in stored(docs,"trial-runs.json").get(rid,[])}
+    standards = [text.partition(GOAL)[0] for _,text in checks]
+    links = {}
+    for i,(name,*_) in enumerate(trials,1):
+        ids = trial_items(row,name)
+        if name in runs:
+            standard = runs[name]["standard"]
+            ids = [standards.index(standard)+1] if standards.count(standard)==1 else []
+        links[i]=ids
+    items = links[number] if by_trial else [number]
+    chosen = [number] if by_trial else [i for i,ids in links.items() if ids==items and trials[i-1][0] not in past]
+    view = {k:row[k] for k in ("title","state","boundaries","next","tradeoff","review","pendingNote",
+                             "summaryReview","signoff","feedbackGuide") if k in row}
+    view["feedback"]=[x for x in row.get("feedback",[]) if x["item"] in items]
+    view["items"]={str(n):dict(check=checks[n-1],steps=row["steps"][n-1],
+                       card=row.get("cards",{}).get("acceptance"+str(n-1))) for n in items}
+    view["results"]=[x for x in row.get("results",[]) if x["trial"] in chosen or not by_trial and x["check"] in items]
+    view["groups"]={}
+    for n in chosen:
+        trial=trials[n-1]
+        entry=dict(trial=trial, evidence=row["trialEvidence"][n-1],
+                   card=row.get("cards",{}).get("trial"+str(n-1)), refs=row.get("trialRefs",{}).get(str(n),[]))
+        for key in ("trialHistory","trialCoverage","trialConditions"):
+            if trial[0] in row.get(key,{}):
+                entry[key]=row[key][trial[0]]
+        view["groups"][str(n)]=entry
+    if not items or any(len(ids)!=1 for ids in links.values()):
+        view["unmapped"]=[i for i,ids in links.items() if len(ids)!=1 and trials[i-1][0] not in past]
+    view["details"]=f"只列当前关联范围，未关联组用 delivery update {rid} --trial N 核对，完整约束用 --full。"
+    return view
 
 
 def resume_view(f, root, rid, link=False, expected_key=None):
@@ -3735,7 +4462,11 @@ def resume_view(f, root, rid, link=False, expected_key=None):
         if review:
             context["上次范围记录（仅追溯）"] = [review["at"], review["review"]]
         summary = {**context, **summary}
-    data = clean_personal(f, {"active": {rid:summary}})
+    summary.update(checks=task["checks"],cards=task["cards"],spec=clean_personal(f, task["spec"]))
+    view = focus_view(summary,rid)
+    if reading_paths(docs,rid)[0].is_file():
+        view["reading"] = f"主仓 {reading_paths(docs,rid)[0].relative_to(root)} 接续，OPEN.md 查缺口，SPEC.md 查契约。快照与实时回执不同时核对原件。"
+    data = clean_personal(f, {"active": {rid:view}})
     if not link:
         return data
     thread = current_thread()
@@ -3786,6 +4517,21 @@ def edit_requirement(f, root, request, *, thread=None, dashboard=False, checkout
         raise StaleEdit("文件已被其他会话修改，请先复制草稿并重新载入")
     tasks = requirements(docs)
     op = request["op"]
+    if op=="update" and "trialPatch" in request:
+        f.require(request["id"] in tasks,"需求不在活动范围")
+        request=dict(request)
+        patch=request.pop("trialPatch")
+        f.require(not dashboard and isinstance(patch,list) and patch and "trials" not in request
+                  and "reframe" not in request, "请单独增量更新已有实测组")
+        rows=list(tasks[request["id"]]["trials"])
+        changed=set()
+        for change in patch:
+            f.require(isinstance(change,list) and len(change)==4 and type(change[0]) is int
+                      and 1<=change[0]<=len(rows) and change[0] not in changed,"实测组序号无效或重复")
+            n=change[0]
+            changed.add(n)
+            rows[n-1]=[rows[n-1][0],*change[1:]]
+        request["trials"]=rows
 
     def value(key, multiline=False, source=None):
         text = (request if source is None else source)[key]
@@ -3813,8 +4559,8 @@ def edit_requirement(f, root, request, *, thread=None, dashboard=False, checkout
         f.require(task["state"] not in ("已归档", "已撤回"), "正式归档或撤回记录只读")
         if task.get("bin"):
             f.require(op == "restore" or (op == "delete" and task["bin"] == "archive"), "请先恢复需求")
-    folder = docs / "requirements" / rid
-    check, spec = folder / "CHECKLIST.md", folder / "SPEC.md"
+    folder = requirement_dir(docs,rid)
+    check, spec = check_path(docs,rid), folder / "SPEC.md"
     if not new:
         head, rest = personal_text(check).split("## 验收项\n", 1)
         original_head = head
@@ -3823,6 +4569,21 @@ def edit_requirement(f, root, request, *, thread=None, dashboard=False, checkout
             legacy_context = decision_context(task,[])
         original_rows = [[c[1], [row[1] for row in g]] for c,g in zip(task["checks"], task["steps"])]
         old_scope, history = rest.split("## 证据与决定\n", 1)
+    if op=="update" and "inline" in request:
+        f.require(not dashboard and type(request["inline"]) is bool
+                  and set(request)<={"op","id","revision","inline","token"}, "只可单独切换清单存储")
+        path=record_path(check)
+        if request["inline"] and (not path.exists() or path.read_bytes()==_INLINE.encode()):
+            return dict(id=rid,revision=revision,unchanged=True)
+        changes={check:personal_text(check)}
+        if request["inline"]:
+            changes[path]=_INLINE
+        else:
+            pack_check(check,changes[check],changes,explicit=True)
+            if changes[check]==check.read_text(encoding="utf-8"):
+                return dict(id=rid,revision=revision,unchanged=True)
+        commit_edit(f,root,rid,False,changes,request,checkout)
+        return dict(id=rid,revision=managed_revision(f,root,rid if scoped else None))
     if op == "priority":
         changes = {index: priority_index(table, rid, request["position"])}
         if changes[index] == table:
@@ -3901,6 +4662,8 @@ def edit_requirement(f, root, request, *, thread=None, dashboard=False, checkout
                     at = rows[-1].end()
                 line = (f"\n| {rid} | {name} | [Spec](requirements/{rid}/SPEC.md) "
                         f"| [Checklist](requirements/{rid}/CHECKLIST.md) | 待登记 |")
+                if organized(docs):
+                    line=line.replace(f"[Checklist](requirements/{rid}/CHECKLIST.md)",f"[接续](requirements/{rid}/START.md)")
                 changes[index] = table[:at] + line + table[at:]
             else:
                 changes[index], count = re.subn(rf"^\| {rid} \|[^|]*\|",
@@ -3947,6 +4710,30 @@ def edit_requirement(f, root, request, *, thread=None, dashboard=False, checkout
             answer = None if op == "reopen" else value("answer")
             changes[spec], history = apply_decision(f, task["spec"], history, value("key"), op, answer)
         elif op == "update":
+            if "issue" in request:
+                issue=request["issue"]
+                f.require(not dashboard and not task.get("signoff") and isinstance(issue,dict)
+                          and set(issue)=={"item","quote"} and type(issue["item"]) is int
+                          and 1<=issue["item"]<=len(checks)
+                          and set(request)<=({"issue","id","revision","op","token","scopeReview","next",
+                                             "progress","groups","phases","cards","trials","trialRefs","trialTargets"} | REPORT.keys()),
+                          "请指定未签收需求的主项和当前会话反馈原话")
+                n=issue["item"]-1
+                standard=checks[n][1].partition(GOAL)[0]
+                quote=value("quote",source=issue)
+                full=decision_source(f,docs,rid,current_thread(),quote,feedback=True)
+                quote=value("quote",source={"quote":full})
+                old=notes.get(standard,{}).get("message","")
+                if quote not in old.split("\n"):
+                    notes[standard]=dict(at=f.now(),message=(old+"\n"+quote).strip())
+                    head=re.sub(r"^验收反馈：.*\n","",head,flags=re.M)
+                    head=head.rstrip()+"\n验收反馈："+json.dumps(notes,ensure_ascii=False)+"\n\n"
+                    history+="\n- "+f.now()+" · "+standard+" · 会话反馈 · "+quote+"\n"
+                if checks[n][0]:
+                    scope_lines=old_scope.splitlines(keepends=True)
+                    line=[i for i,v in enumerate(scope_lines) if v.startswith("- [")][n]
+                    old_scope="".join("- [ ]"+v[5:] if i==line else v for i,v in enumerate(scope_lines))
+                    checks[n][0]=False
             if "started" in request:
                 f.require(request["started"] is True and request.get("implementation")
                           and task["state"] == "待开发" and not task["phases"]
@@ -3982,7 +4769,8 @@ def edit_requirement(f, root, request, *, thread=None, dashboard=False, checkout
                           and type(index) is int and 0<=index<len(task.get("_results",[])),
                           "请从当前工作台逐条核对")
                 projected={}
-                project_results(f,docs,task,projected,trial_status(f,docs,task))
+                verified={}
+                project_results(f,docs,task,projected,trial_status(f,docs,task,verified=verified),verified)
                 item=projected["results"][index]
                 f.require(item["kind"]=="核心业务" and item["state"]=="已验证",
                           "仅能确认依据有效的核心业务分项")
@@ -4148,7 +4936,9 @@ def edit_requirement(f, root, request, *, thread=None, dashboard=False, checkout
                 standard=checks[i][1].partition(GOAL)[0]
                 if op=="feedback":
                     message=value("message")
-                    notes[standard]=dict(at=f.now(),message=message)
+                    previous=notes.get(standard,{}).get("message","")
+                    if message not in previous.split("\n"):
+                        notes[standard]=dict(at=f.now(),message=(previous+"\n"+message).strip())
                     checks[i][0]=False
                     action="提出整改 · "+message
                 else:
@@ -4213,6 +5003,8 @@ def edit_requirement(f, root, request, *, thread=None, dashboard=False, checkout
                 f.require(row in task["trials"],"不能将刚改变的结果直接转为历史")
         for key in ("trialHistory","trialCoverage"):
             task[key]=current.get(key,{})
+        if request["trialScope"].get("external"):
+            history += "\n- "+f.now()+" 按负责人决定移出外部核对分项（未计通过） · "+"、".join(x[0] for x in request["trialScope"]["external"])+"\n"
         if "resolvedProposal" in request["trialScope"]:
             history += "\n- "+f.now()+" 已按会话决定核对原建议范围，未代签收 · "+task["tradeoff"]["scope"]+"\n"
         if task["state"] in ("进行中","待复验","待验收") and (task.get("completion") or
@@ -4315,7 +5107,9 @@ def edit_requirement(f, root, request, *, thread=None, dashboard=False, checkout
         if not reshape and task["boundaries"]:
             f.require(limits == task["boundaries"], "已有范围须通过有依据的 reframe 调整")
         refs_only=op=="update" and set(request)<={"op","id","revision","trialRefs","trialTargets","resultAck","results"}
-        if not refs_only and (task["boundaries"].get("excluded") or limits.get("excluded")) and (
+        # A verified report may reopen the affected item, never change its scope.
+        feedback_only = op=="update" and "issue" in request and set(request)<={"op","id","revision","token","issue"}
+        if not (refs_only or feedback_only) and (task["boundaries"].get("excluded") or limits.get("excluded")) and (
                 reshape or current != task["spec"] or rows != original_rows or op == "recover"
                 or (op in ("update","edit") and head != original_head)):
             f.require(request.get("scopeReview"), "请逐项核对明确排除内容并说明核对结果")
@@ -4404,7 +5198,7 @@ def upgrade_index(f, root):
     tasks = requirements(docs)
     for rid, task in tasks.items():
         changes = {}
-        check = docs / "requirements" / rid / "CHECKLIST.md"
+        check = check_path(docs,rid)
         head, body = personal_text(check).split("## 验收项\n", 1)
         match = re.search(r"^管理记录：(.*)\n", head, re.M)
         if match:
@@ -4552,6 +5346,11 @@ def manage(f, root, args, no_open):
     if args and not activated:
         with f.lock(f.state(root)):
             recover_edit(f, root)
+            if args == ["refresh"]:
+                tasks = requirements(docs)
+                for rid,task in tasks.items():
+                    commit_edit(f,root,rid,False,{},{"revision":managed_revision(f,root)})
+                return {"refreshed":len(tasks)}
             if args == ["list"]:
                 view = editor_view(f, root)
                 return {"revision": view["revision"], "current": view["current"],
@@ -4560,14 +5359,14 @@ def manage(f, root, args, no_open):
                             for task in view["tasks"] if not separated(task)]}
             if args == ["apply"]:
                 return edit_requirement(f, root, json.load(sys.stdin))
-            raise ValueError("用法 delivery manage [list | apply]")
+            raise ValueError("用法 delivery manage [list | apply | refresh]")
     f.require(f.git(root, "rev-parse", "--show-toplevel") == str(root), "请从主仓根目录启动")
     # Foreground tests use an ephemeral key. Socket activation uses a project registration.
     key = secrets.token_urlsafe(32)
     page = Path(__file__).with_name("board.html").read_text().split("<!-- delivery-manager -->", 1)[1]
     with f.lock(f.state(root)):
         recover_edit(f, root)
-        initial = editor_view(f, root)
+        project = f.public(f.read(f.config_path(root))["project"])
     identity = f.project_key(root)
 
     class Handler(BaseHTTPRequestHandler):
@@ -4615,8 +5414,13 @@ def manage(f, root, args, no_open):
                     return self.send(200, managed_revision(f, root))
                 if self.path == "/model":
                     with f.lock(f.state(root)):
-                        model = editor_view(f, root)
+                        model = editor_view(f, root, compact=self.headers.get("X-Delivery-View") == "compact")
                     return self.send(200, model)
+                match = re.fullmatch(r"/timeline/(R[0-9]+)/([0-9a-f]{64})", self.path)
+                if match:
+                    with f.lock(f.state(root)):
+                        events = timeline_view(f, root, *match.groups())
+                    return self.send(200, events)
                 match = re.fullmatch(r"/reference/(R[0-9]+)/(\d+)", self.path)
                 if match:
                     return self.send(200, reference_text(f, docs, match[1], int(match[2])))
@@ -4625,6 +5429,11 @@ def manage(f, root, args, no_open):
                     rid, digest = match.groups()
                     f.require(any(x["key"]==digest for x in stored(docs,"screens.json").get(rid,[])), "未登记截图")
                     return self.send(200,screenshot_bytes(f,docs,rid,digest),"image/png")
+                match = re.fullmatch(r"/report/(R[0-9]+)/([0-9a-f]{64})(?:/(\d+))?", self.path)
+                if match:
+                    with f.lock(f.state(root)):
+                        result = result_report(f, docs, *match.groups())
+                    return self.send(200, result, "image/png" if match[3] else "application/json")
                 match = re.fullmatch(r"/proof/(R[0-9]+)/(\d+)", self.path)
                 if match:
                     links = json.loads(personal_text(docs / "state/links.json"))
@@ -4686,7 +5495,7 @@ def manage(f, root, args, no_open):
                      f'<script>location.replace("{origin}/#key={key}")</script>正在打开本机需求工作台')
             launch.chmod(0o600)
             signal.signal(signal.SIGTERM, signal.default_int_handler)
-            print(initial["project"], "本机工作台", launch, "· Ctrl+C 停止", flush=True)
+            print(project, "本机工作台", launch, "· Ctrl+C 停止", flush=True)
             try:
                 if not no_open:
                     f.open_page(launch)

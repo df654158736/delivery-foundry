@@ -26,7 +26,7 @@ git rev-parse --path-format=absolute --git-common-dir
 
 - 日常按项目规则运行一次 `delivery check --brief`。用户主动要求全面检查时直接运行 `delivery check`。
 - 只查看指定需求用 `delivery next --id R03 --brief`。明确接手时用 `delivery next --id R03 --resume`，替换为实际编号，保留工作台接续指令中的版本条件并核对关联回执。
-- 更新前用 `delivery update R03` 读取原件和 revision。并发冲突时复读差异再合入。实测在实际工作树执行，资料写回主工作目录。不要复制多份个人目录。
+- 从主仓 `.delivery/CHECKLIST.md` 定位活动编号。先读 `requirements/R03/START.md`，再按需看 `OPEN.md` 的缺口、`SPEC.md` 的约定和 `verification.json` 的分项依据。若无 START.md，按项目索引指定的原件接续。更新前用 `delivery update R03` 取目录与 revision，按主项加 `--item N`，按组加 `--trial N`，追溯用 `--history`，需要完整原文加 `--full`。并发冲突时复读差异再合入。实测在实际工作树执行，资料写回主工作目录。不要复制多份个人目录。
 
 ### 开始工作
 

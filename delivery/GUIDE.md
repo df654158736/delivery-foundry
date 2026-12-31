@@ -1,5 +1,9 @@
 # Delivery 交付工具使用指南
 
+个人模式从主仓 `.delivery/requirements/Rxx/START.md` 接续，按需读 OPEN.md（未结和反馈）、SPEC.md（业务原文）和 verification.json（分项依据）。没有 START.md 时按需求索引接续。用 `delivery update Rxx` 核对当前事实与版本，程序维护摘要和验收记录。
+
+需求首页可搜索并进入各阶段。修复对照不自动认定修复或签收。活动目录模式下，归档将需求目录移至 history/Rxx，恢复后回到 requirements/Rxx。原编号、证据、业务附件和未结结论随需求保留。写入在项目锁下完成，可用 `delivery manage refresh` 重建阅读文件。
+
 在业务仓根目录读 AGENTS.md 和最新用户决定。用 `delivery --version` 核对项目选中的工具。命令行需要 Git、Python 3.10 及以上版本和 Linux 本地文件系统。默认无需 Hook。
 
 ## 按项目选择入口
@@ -8,7 +12,7 @@
 - **个人需求**　主工作目录的 `.delivery/project.local.json` 优先，也支持未跟踪且声明个人模式的 `.delivery/project.json`。团队配置与个人配置须属于同一框架。运行 `delivery check --brief` 做日常轻检，全面检查直接运行 `delivery check`。个人工作台连接本机服务。
 - **关联工作树**　从当前树根执行命令。使用 `git rev-parse --path-format=absolute --git-common-dir` 定位主工作目录，按其中的配置和现行清单接手。实测代码与来源按实际执行树核对。不要在各树复制个人资料或重新绑定。
 
-个人模式仅查看用 `delivery next --id R03 --brief`，明确接手用 `delivery next --id R03 --resume`。将 R03 替换成实际编号。按索引读取对应的 SPEC.md 和 CHECKLIST.md。换机需另行恢复个人目录，原会话需有相应访问权。共享模式的 record、health 和 migrate 不适用于个人模式。
+个人模式仅查看用 `delivery next --id R03 --brief`，明确接手用 `delivery next --id R03 --resume`。将 R03 替换成实际编号。主仓的 `.delivery/CHECKLIST.md` 只做索引。按接续回执打开该需求的阅读入口，已有资料沿用索引指定的路径。换机需另行恢复个人目录，原会话需有相应访问权。共享模式的 record、health 和 migrate 不适用于个人模式。
 
 Agent Foundry 个人项目也使用上述工作台。能力矩阵读取 docs/agent-quality 下的 behaviors.csv 和 capabilities.csv，资料映射只展示本机 .delivery/reference/agent.json 的脱敏迁移基线。能力引用、原始失败、同轨迹评分和正式实测分开核对。安装和升级保留项目绑定及资料模式。
 
@@ -111,13 +115,23 @@ migrate 仅另获授权后使用。先保全未提交差异和旧清单，逐项
 
 ## 个人需求工作台
 
+接续先看当前目标、范围、反馈、剩余问题和下一步。个人模式的 `delivery next --id Rxx` 只读，明确接手加 `--resume`。日常更新用 `delivery update Rxx` 查看主项目录和 revision。只改摘要用 `--brief`。按主项加 `--item N` 读取标准、开发子项、反馈、同范围结果和证据引用，按实测组加 `--trial N`，均从 1 起。未唯一关联的组单列核对，不能据局部结果推断整体通过。只有改变范围、核对跨项关系或需要原始字段时才用 `delivery update Rxx --full` 或 `delivery next --id Rxx --full`。原始证据与决定流水用 `delivery update Rxx --history`，单个子项沿革用 `--step N.M`。
+
+现有实测组可随 revision 增量传 `"trialPatch":[[2,"未验证","待取得候选版",""]]`，三列内容沿用原实测行的结论、说明和凭据格式，同时提交该组 cards（组号减一、版本、操作、预期），保留原名称与其他组，复用相同的校验。用户指出具体问题并要求修复时，将 `"issue":{"item":2,"quote":"用户原话"}` 与 implementation、validation 或 progress 一次提交，核对回执 feedback。优先引用完整消息，也可用本轮普通单行消息中唯一出现的连续原文（至少四个字符）定位，程序校验并保存整条原话。片段不能用于决定或签收。同一主项的不同问题逐条保留，后续进展不会清掉反馈。原话无法安全引用时用脱敏 risk 和 next 保留现象、影响与后续动作。反馈不代签收，原有验收与复核标准不变。
+
+接续时用 `delivery next --id R01 --brief` 只读当前目标、边界、反馈和下一步。需要核对约定时按 `specGuide` 的章节起行选读，例如 `delivery update R01 --spec-lines 2:8`（含首尾）。开头摘录和目录仅用于定位，可能省略内容。范围变化或有冲突时核对相关原文和最新决定，必要时用 `--full`。SPEC 按业务主题用 Markdown 标题分节，无需手写目录。
+
+根索引 CHECKLIST.md 只列活动需求。程序维护 state/Rxx/CHECKLIST.md、实测记录和历史。用 `delivery update Rxx --item N` 查看原标准、子项和依据。不要直接改生成文件。完整备份整个 .delivery，回退工具时使用配套的布局和版本，切勿覆盖新增进展。
+
+细化验收时先核对环境、样本和判定依据。可自行构造的场景由执行者在授权内隔离验证。只能依赖外部现场的附加核对写入风险，说明未覆盖范围和恢复条件，不列为本轮必验项。已承诺的核心目标仍须验证，替代方法只能证明其实际覆盖范围。
+
 个人需求在主仓和各关联工作树根均可用 next --resume、update、trial、capture、finish 和 lint。交付资料统一读写主仓，实测脚本及报告相对实际执行树定位。每项 update 使用该需求的 revision，其他需求的进度变化不阻塞本项。发生同项冲突时复读差异，不盲目覆盖。
 
 个人项目首次在主仓运行 `delivery manage enable`，之后直接打开 `.delivery/dashboard/index.html`。用户级 systemd 在回环地址等待连接，浏览器打开时唤起本项目的 Python 工作台，无请求 180 秒后进程退出。需要正在运行的 Linux 或 WSL 用户会话。入口含本机访问凭据，不分享、不上传，换机后重新启用。用 `delivery manage disable` 移除本项目启动配置和入口，保留需求与证据。
 
 项目通过 `delivery-new` 登记新需求，通过 `delivery-check` 核对现行需求，通过 `delivery-update` 维护开发进展。详细步骤以项目 .agents/skills 中对应的 SKILL.md 为准。
 
-日常用 `delivery update Rxx` 核对原件和 revision，向 `delivery update Rxx --apply` 提交变化。仅改摘要或下一步可先用 `delivery update Rxx --brief`。管理操作用 `delivery manage list` 和 `delivery manage apply`。
+日常用 `delivery update Rxx` 核对摘要和 revision，向 `delivery update Rxx --apply` 提交变化。仅改摘要或下一步可先用 `delivery update Rxx --brief`。管理操作用 `delivery manage list` 和 `delivery manage apply`。
 
 已有子项可同批传 `"progress":[[1,2,false,"首次导出漏行，修复后双页通过，仍缺空页。见回归记录第 3 项"]]`。主项号和子项号从 1 起，最后两项为完成标记和当前依据。保留关键失败、修复、复验范围及未完成部分。用 readback.verifiedSteps 对照保存结果，openSteps 区分有无依据的未完成项。增删改名另用 groups，index 从 0 起，steps 传该组全部子项。范围重排另用 reframe。不可混用。按需用 `delivery update Rxx --step 1.2` 查看当前和被替换的依据。
 
@@ -162,7 +176,7 @@ migrate 仅另获授权后使用。先保全未提交差异和旧清单，逐项
 }
 ```
 
-每条 `checks` 依次填写场景短名、操作与对照、可核实结果。同一目标内短名唯一，不能含全角竖线。跨目标三项内容完全一致时共用一条验收。目标内可加 `examples` 字符串数组，每条写「操作 ｜ 预期结果」。只需平铺清单时，顶层用 `checks` 字符串数组替代 `needs`，不带 `choices`。
+每条 `checks` 依次填写场景短名、操作与对照、可核实结果。第四列可标注核心业务（默认）、技术验证或专项场景。各类独立结果分行写，程序生成分类和关联。同一目标内短名唯一，不能含全角竖线。跨目标内容和类别完全一致时共用一条验收。目标内可加 `examples` 字符串数组，每条写「操作 ｜ 预期结果」。只需平铺清单时，顶层用 `checks` 字符串数组替代 `needs`，不带 `choices`。
 
 有待取舍的问题时，在 `needs` 同级提供 `choices`，每行写成 `["问题", "建议及理由", "不同选择的影响"]`。程序自动编号。已明确的决定直接记录，待查事实写入正文的 `## 待核对`。
 
@@ -174,7 +188,7 @@ migrate 仅另获授权后使用。先保全未提交差异和旧清单，逐项
 
 ### 补证与非页面实测
 
-已有结果只补定位可在实机自测点「补充引用」，或随更新传 `"trialRefs":[[1,"核数记录第 3 行"]]`。不改原始结果和回执。浏览器和有截图要求的项仍须留图。纯非页面场景单列 `[非页面] 环境 · 验收短标题`，按原版本、操作、预期实测后运行 `delivery trial Rxx 主项序号 实测序号 file 项目相对路径` 登记脱敏的独立文件，最大 8 MiB。用返回的回执登记实际结果，核实文件内容和 `delivery finish Rxx`。缺证、工具故障、脚本异常不自动判定业务失败或通过。
+已有结果只补定位可在「验收」展开实机验收记录后点「补充引用」，或随更新传 `"trialRefs":[[1,"核数记录第 3 行"]]`。不改原始结果和回执。浏览器和有截图要求的项仍须留图。纯非页面场景单列 `[非页面] 环境 · 验收短标题`，按原版本、操作、预期实测后运行 `delivery trial Rxx 主项序号 实测序号 file 项目相对路径` 登记脱敏的独立文件，最大 8 MiB。用返回的回执登记实际结果，核实文件内容和 `delivery finish Rxx`。缺证、工具故障、脚本异常不自动判定业务失败或通过。
 
 个人模式开工前细化计划时，保存回执会优先展示适用的 `planningReview`。有依据且获准的遗漏直接补齐，暂不能补的说明原因和后续安排。实测齐全后仍须按原目标核对受益范围，少数成功样本不能代表整体。按用户本轮要求核对待决建议、阶段、主项拆解和自测关联。用现有入口、样本与判定依据检查能否落地取证。提示不要求每项都拆解或提前实测，也不改变验收标准。
 
@@ -208,9 +222,13 @@ trialHistory 仅作追溯，不重复计入当前通过或失败。原记录、�
 
 ### 分项结果
 
+`delivery finish` 的 `attention` 按原因列出实测组，同组可有多个缺口。`splitReview` 提醒核对混合主项，不自动改判。找不到对应主项时先核对原件及回执，暂不整体签收。独立主项可逐项确认，仍须核齐本项实测、证据和开发子项。通过回执与待验证或部分验证的分项冲突时先核已有报告。
+
+分项可写「缺数据」「缺环境」，说明影响和补验条件。已有有效的本组回执可在 results 第七列写 `[实机 回执号]`，只列出能够单独证明的结果。部分通过仍保留原缺口。日志、接口、自动化测试和数据对照可引用已保存的脱敏报告。补充定位用 trialRefs，不能用引用替代原定页面实测。需要变更范围或额外授权时写「待取舍」，主动说明选择、建议、剩余风险和可交付范围。
+
 新需求把可独立签收的业务结果分别写入 checks。已有主项混合多种验证时，保留原编号、标准和证据，按独立结果分列。简单需求无需额外登记。
 
-先用 `delivery update R03` 获取 revision、主项和实测组。核对已有证据后，将下列结构作为 JSON 从标准输入传给 `delivery update R03 --apply`。替换编号和示例内容，按同一结果名增量更新。分项在实测和模板保存后单独登记。
+先用 `delivery update R03 --full` 获取 revision、主项和实测组。核对已有证据后，将下列结构作为 JSON 从标准输入传给 `delivery update R03 --apply`。替换编号和示例内容，按同一结果名增量更新。分项在实测和模板保存后单独登记。
 
 ```json
 {
@@ -223,7 +241,7 @@ trialHistory 仅作追溯，不重复计入当前通过或失败。原记录、�
 }
 ```
 
-主项和实测组从 1 起，实测组须唯一对应同一主项。状态可选已验证、部分验证、未达标、待验证、待取舍。已验证须有有效通过回执，或对已实测的独立结论在第七列引用 `.delivery/evidence/files/` 下的脱敏报告。先核对版本、入口和实际范围，样本不能外推到全量。
+主项和实测组从 1 起，实测组须唯一对应同一主项。状态可选已验证、部分验证、未达标、待验证、缺数据、缺环境、待取舍。已验证须有有效通过回执，或对已实测的独立结论在第七列引用 `.delivery/evidence/files/` 下的脱敏报告。先核对版本、入口和实际范围，样本不能外推到全量。
 
 负责人在工作台可确认或撤销单条已验证的核心业务结果。分项意见、主项确认和整体签收分别记录。依据变化后只复核受影响的结论。任何类别的未达标和待取舍都保留阻塞。
 

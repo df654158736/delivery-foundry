@@ -3683,7 +3683,7 @@ render();
     const closeBtn = button("×", "close", "close");
     function detail() {
       const t = selected,
-        base = "../requirements/" + t.id + "/",
+        base = (data.organized && t.bin ? "../history/" : "../requirements/") + t.id + "/",
         tabs = [
           "验收清单",
           "需求规格",
@@ -3725,7 +3725,7 @@ render();
             .join("") +
           '</div><a href="' +
           base +
-          'CHECKLIST.md">打开 Checklist 原文</a>' +
+          (data.organized ? 'START.md">查看接续摘要</a>' : 'CHECKLIST.md">打开 Checklist 原文</a>') +
           article(t.archive + "\n\n" + t.history);
       display(
         '<div class="flex spread"><div class="flex">' +
@@ -3816,7 +3816,7 @@ render();
             t.title +
             "」。先读 AGENTS.md、.delivery/CONSTITUTION.md、.delivery/CHECKLIST.md 和 .delivery/requirements/" +
             t.id +
-            "/ 下的 SPEC.md、CHECKLIST.md。当前状态为" +
+            (data.organized ? "/ 下的 START.md，按需核实 OPEN.md 和 SPEC.md。当前状态为" : "/ 下的 SPEC.md、CHECKLIST.md。当前状态为") +
             t.state +
             "。" +
             t.next +
@@ -5312,6 +5312,47 @@ render();
       .sheet.requirement .filters{gap:18px;margin-bottom:16px}
       .sheet.requirement .filters button{font-size:14px}
       html{scrollbar-gutter:stable;overflow-anchor:none}
+      .accept-desk,.feedback-log{overflow-wrap:anywhere}
+      .accept-summary,.accept-layout,.accept-compare{display:grid;gap:16px;grid-template-columns:repeat(3,minmax(0,1fr))}
+      .accept-summary,.accept-layout>*,.feedback-log article{border:1px solid #dce5f1;border-radius:14px;padding:18px;background:white;min-width:0}
+      .accept-summary>div+div{border-left:1px solid #dce5f1;padding-left:20px}
+      .accept-summary strong,.accept-desk small{color:#58708a}
+      .accept-summary p{max-height:8em;overflow:auto}
+      .accept-summary b{font-size:26px;float:right;line-height:1}
+      .accept-summary b small{font-size:16px}
+      .accept-meter{height:7px;background:#f3d9a6;border-radius:8px;overflow:hidden;margin:16px 0 8px;clear:both}
+      .accept-meter i{display:block;height:100%;background:#0e9e84}
+      .accept-layout{grid-template-columns:minmax(340px,34%) minmax(0,1fr);margin:16px 0}
+      .accept-desk h3,.accept-desk p{margin:8px 0}
+      .accept-desk h2{margin:0;font-size:19px}
+      .accept-kinds,.accept-tools,.accept-list button{display:flex;align-items:center;gap:8px}
+      .accept-kinds{background:#f1f5fa;border-radius:9px;padding:4px;gap:2px}
+      .accept-kinds button{justify-content:center;font-size:13px;flex:1;padding:6px 0;background:transparent;color:#516780;border:none}
+      .accept-kinds button[aria-pressed=true]{color:#1657cf;background:white;box-shadow:0 1px 5px #12356020}
+      .accept-tools{margin:10px 0}
+      .accept-desk :is(input,select){min-width:0;max-width:100%;padding:7px;border:1px solid #dbe4ed;border-radius:7px;font-size:13px;width:auto}
+      .accept-tools input{flex:1}
+      .accept-list{max-height:min(55vh,560px);overflow:auto;position:relative}
+      .accept-list button{width:100%;text-align:left;background:white;border:1px solid transparent;border-bottom-color:#ecf1f6;padding:13px 8px;font-size:14px;color:#213a57;white-space:normal}
+      .accept-list button[aria-pressed=true]{background:#eff5ff;border-color:#98baff;color:#1757cf}
+      .accept-list span{flex:1}
+      .accept-list i{width:8px;height:8px;border-radius:50%;background:var(--signal,#bd7807)}
+      .accept-desk .passed{--signal:#008771;--shade:#edf9f5}
+      .accept-desk .failed{--signal:#bf442d;--shade:#fff2ec}
+      .accept-list small,.accept-note b{color:var(--signal,#905506)}
+      .accept-note{padding:14px 16px;border-radius:10px;background:var(--shade,#fff8e8);margin:14px 0}
+      .accept-note p{margin:4px 0 0}
+      .accept-compare{grid-template-columns:repeat(auto-fit,minmax(min(100%,265px),1fr))}
+      .accept-compare>div:has([data-report]){display:flex;flex-direction:column;justify-content:flex-end}
+      .accept-compare .shotgrid{display:block;margin:8px 0}
+      .accept-compare .shotgrid img{display:block;width:100%;height:auto;max-height:300px;object-fit:contain;cursor:zoom-in;border:1px solid #dce5f1;border-radius:8px}
+      .accept-compare>button{grid-column:1/-1;justify-self:start}
+      .accept-compare select{display:block;margin-top:8px}
+      .accept-detail details{border-top:1px solid #e5edf5;margin-top:12px;padding:10px 0}
+      .accept-detail pre{white-space:pre-wrap;max-height:360px;overflow:auto}
+      .feedback-log article{margin:12px 0;background:#fff8ed}
+      .feedback-log p{white-space:pre-line}
+      @media(max-width:969px){.accept-layout,.accept-summary{grid-template-columns:minmax(0,1fr)}.accept-summary>div+div{border-left:0;border-top:1px solid #dce5f1;padding:10px 0 0}.accept-list{max-height:265px}.accept-layout>*,.accept-summary{padding:12px}}
       .journey{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;overflow:visible;padding:0;margin:0 0 16px;background:none}
       .journey button{display:flex;align-items:center;font-weight:600;justify-content:flex-start;text-align:left;height:72px;padding:0 16px;gap:12px;border:1px solid #e1e8f2;background:#f8fafd;color:#314761;border-radius:11px;transition:background .12s}
       .journey button b{display:grid;place-items:center;border-radius:50%;width:30px;height:30px;background:#e8eef7}
@@ -5488,6 +5529,33 @@ render();
       .need-actions{margin-top:auto;min-height:49px;gap:22px}
       @media(min-width:1200px){.needs:has(>.need:nth-child(3):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}}
       @media(max-width:620px){.need-actions{gap:10px}}
+      .acceptance-summary{margin:16px 0;padding:16px 20px;border:1px solid #d8e4f5;border-radius:12px;background:#f7faff;overflow-wrap:anywhere}
+      .acceptance-summary p{margin:6px 0}
+      .gap-list{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+      .gap-list details{background:white;border:1px solid #d8e4f5;border-radius:8px;padding:6px 10px;max-width:100%}
+      .gap-list details[open]{width:100%}
+      .gap-list summary{cursor:pointer;font-weight:600}
+.hub-meta,.hub-filter,.hub-facts,.hub-links,.hub-next{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.hub-title{justify-content:space-between;margin-bottom:20px}
+.hub-card,.hub-none{background:#fff;border:1px solid #dae4f3;border-radius:16px;padding:24px 28px;margin-bottom:16px;box-shadow:0 5px 16px #25457606}
+.hub-card:hover{border-color:#9bb8e9}
+.hub-meta{font-size:14px;color:#58708c;gap:10px}
+.hub-meta strong{font-size:16px;color:#224fbc}
+.hub-card h2{font-size:22px;margin:13px 0 15px}
+.hub-next{gap:12px;color:#3a5373;align-items:baseline;line-height:1.75}
+.hub-next b{color:#183667}.hub-next span{flex:1;min-width:180px}
+.hub-facts{margin:18px 0}
+.hub-card{margin:14px 18px 18px;padding:18px 22px}
+.hub-links,.hub-metrics{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.hub-links{border-top:1px solid #e1e9f4;padding-top:12px}.hub-links .hub-open{margin-left:auto}
+.hub-card .titlebtn{font-size:20px}.hub-card .metric-link,.hub-card .attention-link{padding:7px 12px;border-radius:8px;background:#e5f7f0;color:#086a54}
+.hub-card .attention-link{background:#fff1df;color:#944700}
+.hub-metrics button{display:block;flex:1;text-align:left;min-width:180px;padding:15px;background:#f5f8ff;border:1px solid #d6e2fa;border-radius:12px}
+.hub-metrics b{display:block;font-size:21px;margin:6px 0}
+.compare-view h2,.compare-view h3{margin:20px 0 10px}.compare-view p,.dev-log article{overflow-wrap:anywhere;padding:6px 0}
+.compare-view select{max-width:100%}.compare-view label{max-width:100%}.compare-view .accept-compare{grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr))}.compare-view .accept-compare>div{min-width:0;background:#f6f9fe;padding:14px;border-radius:12px}
+.home-extra{margin:16px 0}.home-extra summary{cursor:pointer;color:#2552a1;font-weight:600;margin-bottom:10px}
+@media(max-width:650px){.hub-card{margin:10px;padding:13px}.hub-card .titlebtn{font-size:17px}.hub-links .hub-open{width:100%}}
     </style>
   <body>
     <header>
@@ -5807,7 +5875,7 @@ render();
         pill = (t) => `<span class="pill tone ${tone(t)}">${t.state}</span>`,
         button = (txt, act, cl = "") => `<button class="${cl}" onclick="${act}">${txt}</button>`,
         go = (id, tab = 5) => "detail('" + id + "'," + tab + ")",
-        pages = ["工作总览", "需求管理", "关联会话", "归档与回收"],
+        pages = ["需求首页", "需求管理", "关联会话", "归档与回收"],
         navicons = ["layout-grid", "clipboard-check", "messages-square", "archive"];
       let page = 0,
         filter = "",
@@ -5846,13 +5914,14 @@ render();
         const r = await fetch("/" + name, {
           headers: {
             "X-Delivery-Key": sessionStorage.getItem("delivery") || "",
+            "X-Delivery-View": "compact",
             "Content-Type": "application/json",
           },
           method: data ? "POST" : "GET",
           body: data ? JSON.stringify(data) : undefined,
         });
         if (!r.ok) throw Error(await r.json());
-        return name.startsWith("proof/") || name.startsWith("screen/") ? r.blob() : r.json();
+        return /^report\/[^/]+\/[^/]+\/\d+$/.test(name) || name.startsWith("proof/") || name.startsWith("screen/") ? r.blob() : r.json();
       }
       function note(text) {
         $("#storage").textContent = text;
@@ -6351,16 +6420,185 @@ render();
         const x=T(id).results[index];
         modal(x.confirmed?"撤销分项确认":"确认此项范围",'<strong>'+esc(x.title)+'</strong><p>'+esc(x.note)+'</p><small>仅记录本项意见，原主项及整体签收保持不变。</small>',x.confirmed?"撤销确认":"确认此项",()=>save("update",id,{resultAck:index}));
       }
+      const acceptanceViews=new Map();
+      function acceptanceRows(t) {
+        if(t.results?.length)return t.results.filter(x=>!["缺环境","缺数据"].includes(x.unresolved||x.state));
+        return proofItems(t).map(item=>{
+          const v=verdict(t,item);
+          return {kind:"原验收项",check:item.index+1,title:item.title,state:outcomes[v.code][0],note:v.line,original:true};
+        });
+      }
+      const proven=x=>["已验证","通过","有条件通过"].includes(x.state);
+      const problem=x=>["未达标","失败","待取舍"].includes(x.unresolved||x.state);
+      const cleanNote=text=>esc((text||"").replace(/\[([^\]\n]+)\]\([^)]+\)/g,"$1"));
+      function acceptanceFeedback(id){location.hash="req/"+id+"/5/5"}
+      function coreCount(t){
+        const core=(t.results||[]).filter(x=>x.kind==="核心业务"&&!["缺环境","缺数据"].includes(x.unresolved||x.state));
+        return core.length?core.filter(proven).length+" / "+core.length+" 核心已验证":"";
+      }
+      function acceptanceState(t) {
+        if(!acceptanceViews.has(t.id))acceptanceViews.set(t.id,{kind:"",term:"",filter:"全部",key:""});
+        return acceptanceViews.get(t.id);
+      }
+      const rowKey=x=>JSON.stringify([x.kind,x.title,x.original?x.check:null]);
+      function openAcceptance(id,index=-1,remaining=false){
+        const t=T(id), rows=acceptanceRows(t), x=rows[index];
+        Object.assign(acceptanceState(t),{kind:x?.kind||"",term:"",filter:remaining?"未完整验证":"全部",key:x?rowKey(x):""});
+        if(viewedStep()===2){drawAcceptance(t);if(innerWidth<970)revealSection(".accept-layout")}
+        else location.hash="req/"+id+"/5/2";
+      }
+      function feedbackView(t){
+        const rows=acceptanceRows(t), issues=t.feedback||[];
+        const links=rows.map((x,i)=>problem(x)?btn(esc(x.state+(x.unresolved?"（原"+x.unresolved+"）":"")+" · "+x.title),"openAcceptance('"+t.id+"',"+i+")","plain"):"").join("");
+        const review=rows.map((x,i)=>x.state==="待复核"?btn(esc(x.title),"openAcceptance('"+t.id+"',"+i+")","mini"):"").filter(Boolean);
+        const log=(t.history||"").split("\n").filter(line=>/ · (会话反馈|提出整改|整改复核通过)( · |$)/.test(line));
+        return '<section class="feedback-log"><h2>反馈与处理</h2><p>在开发会话里直接反馈即可。这里显示已登记的问题，复核后可在变更记录中追溯。</p>'+
+          (issues.map(x=>'<article><b>主项 '+x.item+' · 待整改复核</b><small>　'+esc(x.at)+'</small><p>'+esc(x.message)+'</p><small>'+esc(x.standard)+'</small><div>'+
+            btn("核对原验收项","locateProof("+(x.item-1)+")","plain")+
+            rows.map((r,i)=>r.check===x.item?btn(esc(r.title),"openAcceptance('"+t.id+"',"+i+")","mini"):"").join("")+'</div></article>').join("")||'<p class="muted">暂无已登记的待处理反馈</p>')+
+          (log.length?'<details><summary>反馈与复核历史</summary><p>'+esc(log.reverse().join("\n"))+'</p></details>':"")+
+          (review.length?'<details><summary>依据变化待复核 · '+review.length+' 项</summary>'+review.join("")+'</details>':"")+
+          (links?'<h3>实测问题与待决定事项</h3>'+links:"")+
+          (t.next?'<h3>需求下一步</h3><p>'+cleanNote(t.next)+'</p>':"")+
+          btn("查看变更记录",go(t.id,6),"plain")+btn("查看验证证据",go(t.id,3),"plain")+'</section>';
+      }
+      function acceptanceDesk(t){
+        const rows=acceptanceRows(t), split=!!t.results?.length;
+        const core=split?rows.filter(x=>x.kind==="核心业务"):rows;
+        const n=core.filter(proven).length, issues=rows.filter(x=>problem(x)&&x.state!=="待复核"), notes=t.feedback||[];
+        const review=rows.filter(x=>x.state==="待复核").length;
+        const focus=issues.find(x=>x.state==="未达标"||x.state==="失败")||issues[0], id="'"+t.id+"'";
+        const gap=t.checks.filter((_,i)=>!rows.some(x=>x.check===i+1)).length;
+        const outside=(t.results||[]).filter(x=>!rows.includes(x));
+        return '<section class="accept-desk" data-id="'+t.id+'"><div class="accept-summary"><div><strong>'+
+          (split?"核心业务已验证":"原验收项实测通过"+(core.some(x=>x.state==="有条件通过")?"（含有条件）":""))+'</strong><b>'+ (core.length?n+' <small>/ '+core.length+'</small>':'未分列')+
+          '</b><div class="accept-meter"><i style="width:'+100*n/Math.max(1,core.length)+'%"></i></div>'+
+          (!split?'<small>'+esc(currentEnv(t)||"暂无实测环境")+'</small>':"")+
+          (n<core.length?btn("查看剩余 "+(core.length-n)+" 项","openAcceptance("+id+",-1,true)","mini"):"")+
+          '</div><div><strong>未达标与待取舍 · '+issues.length+'</strong>'+
+          (focus?'<h3>'+esc(focus.title)+'</h3>'+btn("查看问题与证据 →","openAcceptance("+id+","+rows.indexOf(focus)+")","mini"):'<p>按当前记录核对未验范围</p>')+
+          (review?btn("依据变化待复核 "+review,"acceptanceFeedback("+id+")","mini"):"")+
+          (issues.length>1?btn("查看全部问题","acceptanceFeedback("+id+")","mini"):"")+
+          (notes.length?btn("待处理反馈 "+notes.length+" 个主项","acceptanceFeedback("+id+")","mini"):"")+
+          '</div><div><strong>下一步</strong><p>'+cleanNote(t.next||"核对已有证据和未验范围")+'</p></div></div>'+
+          '<div class="accept-layout"><aside><div class="spread"><h3>验收清单</h3><small class="accept-total"></small></div><div class="accept-kinds"></div>'+
+          '<div class="accept-tools"><input type="search" aria-label="搜索验收项" placeholder="搜索名称或结果"><select aria-label="筛选验证状态"></select></div><div class="accept-list"></div></aside>'+
+          '<article class="accept-detail"></article></div></section>'+
+          (split&&gap?'<p>另有 '+gap+' 个主项未列入以上分项，请核对原清单。</p>':"")+
+          (outside.length?'<details class="fold"><summary>执行者核对外部条件 · '+outside.length+' 项</summary>'+outside.map(x=>'<p>'+esc(x.title+" · "+x.note)+'</p>').join("")+'</details>':"");
+      }
+      function drawAcceptance(t){
+        const root=document.querySelector(".accept-desk");
+        if(!root)return;
+        const find=s=>root.querySelector(s), state=acceptanceState(t), rows=acceptanceRows(t);
+        const kinds=["核心业务","技术验证","专项场景","原验收项"].filter(k=>rows.some(x=>x.kind===k));
+        const search=find("input"), select=find("select"), list=find(".accept-list"), pane=find(".accept-detail");
+        search.value=state.term;
+        search.oninput=()=>{state.term=search.value;state.key="";drawAcceptance(t)};
+        select.onchange=()=>{state.filter=select.value;state.key="";drawAcceptance(t)};
+        if(!kinds.includes(state.kind))state.kind=kinds[0];
+        find(".accept-kinds").innerHTML=kinds.map(k=>'<button aria-pressed="'+(k===state.kind)+'">'+k+' '+rows.filter(x=>x.kind===k).length+'</button>').join("");
+        find(".accept-kinds").querySelectorAll("button").forEach((el,i)=>el.onclick=()=>{
+          Object.assign(state,{kind:kinds[i],key:"",term:"",filter:"全部"});drawAcceptance(t);
+        });
+        const group=rows.filter(x=>x.kind===state.kind);
+        const options=["全部","未完整验证",...new Set(group.map(x=>x.state))];
+        if(!options.includes(state.filter))state.filter="全部";
+        select.innerHTML=options.map(x=>'<option>'+esc(x)+'</option>').join("");
+        select.value=state.filter;
+        const matches=group.filter(x=>(state.filter==="全部"||(state.filter==="未完整验证"?!proven(x):x.state===state.filter))&&
+          (x.title+" "+x.note).toLowerCase().includes(state.term.trim().toLowerCase()));
+        const chosen=matches.find(x=>rowKey(x)===state.key)||matches.find(x=>x.state==="未达标"||x.state==="失败")||matches[0];
+        state.key=chosen?rowKey(chosen):"";
+        find(".accept-total").textContent=matches.length+" 项";
+        list.innerHTML=matches.map(x=>'<button aria-pressed="'+(x===chosen)+'" class="'+(problem(x)?"failed":proven(x)?"passed":"waiting")+'"><i></i><span>'+esc(x.title)+'</span><small>'+esc(x.state)+'</small></button>').join("");
+        list.querySelectorAll("button").forEach((el,i)=>el.onclick=()=>{
+          state.key=rowKey(matches[i]);drawAcceptance(t);
+          if(innerWidth<970)pane.scrollIntoView({block:"start"});
+        });
+        const active=list.querySelector('[aria-pressed=true]');
+        if(active&&(active.offsetTop<list.scrollTop||active.offsetTop+active.offsetHeight>list.scrollTop+list.clientHeight))list.scrollTop=active.offsetTop;
+        if(pane.dataset.selection===state.key)return;
+        pane.dataset.selection=state.key;
+        pane.querySelectorAll("a[href^='blob:']").forEach(a=>URL.revokeObjectURL(a.href));
+        pane.innerHTML=chosen?acceptanceDetail(t,chosen):'<p>没有匹配的验收项，可切换分类或清空筛选。</p>';
+        bindScreens(pane,t.id);
+        pane.querySelectorAll("[data-report]").forEach(el=>loadReport(t,el));
+      }
+        const reportSection=y=>y.reportKey?'<section data-trial="'+esc(y.trial)+'" data-report="'+esc(y.reportKey)+'"><small>'+esc(y.file.split("/").slice(-2).join("/"))+'</small></section>':
+          y.file?'<small>从本机核对原件 · '+esc(y.file)+'</small>':"";
+      function acceptanceDetail(t,x){
+        const i=x.check-1, item=proofItems(t)[i], feedback=t.feedback?.find(y=>y.item===x.check);
+        const notice=feedback?'<p class="redtext">待整改复核 · '+esc(feedback.message)+'</p>':"";
+        if(x.original)return notice+itemDetail(t,item);
+        const related=problem(x)&&x.check?t.results.filter(y=>y.check===x.check&&y.trial!==x.trial&&proven(y)):[];
+        const report=reportSection;
+        const card=t.cards?.["acceptance"+i],trial=t.trials[x.trial-1];
+        return '<div class="spread"><h2>'+esc(x.title)+'</h2><b>'+esc(x.state)+'</b></div><small>主项 '+(x.check||"待核对")+' · '+esc(x.kind)+(trial?' · '+esc(trialCaption(t,trial[0])):"")+'</small>'+notice+
+          '<div class="accept-note '+(problem(x)?"failed":proven(x)?"passed":"")+'"><b>'+(x.state==="待复核"?"依据已变化 · 以下为原记录":problem(x)?"发现的问题":proven(x)?"实际结果":"已知情况与剩余验证")+'</b><p>'+esc(x.note)+'</p></div>'+
+          (related.length?'<h3>同一主项的其他验证 · 不能替代原场景复验</h3>':"")+
+          '<div class="accept-compare"><div>'+report(x)+'</div>'+related.map(y=>'<div><b>'+esc(y.title)+'</b><p>'+esc(y.note)+'</p>'+report(y)+'</div>').join("")+'</div>'+
+          '<h3>验收依据</h3><p>'+esc(card?.[2]||item?.standard||"原标准待核对")+'</p>'+
+          (x.kind==="核心业务"&&x.state==="已验证"&&!t.bin&&!t.signoff&&["进行中","待复验","待验收","阻塞"].includes(t.state)?btn(x.confirmed?"✓ 已确认":"确认此项","acknowledgeResult('"+t.id+"',"+t.results.indexOf(x)+")","plain"):"")+
+          (item?'<details><summary>测试场景与原始记录</summary>'+itemDetail(t,item)+'</details>':"");
+      }
+      async function loadReport(t,el){
+        const route="report/"+t.id+"/"+el.dataset.report;
+        try{
+          const data=await api(route);
+          if(!el.isConnected)return;
+          el.insertAdjacentHTML("beforeend",'<div class="shotgrid"></div><details><summary>查看原始报告</summary><pre>'+esc(data.text)+'</pre></details>');
+          const grid=el.querySelector(".shotgrid");
+          if(!data.images.length)return;
+          const select=document.createElement("select");
+          select.setAttribute("aria-label","切换报告附图");
+          const refs=(t.trialRefs?.[el.dataset.trial]||[]).join("\n");
+          const album=data.images.map(([name,file],i)=>({name,file,i}));
+          const direct=album.filter(img=>refs.includes("/"+data.folder+"/"+img.file+")"));
+          for(const img of [...direct,...album.filter(x=>!direct.includes(x))])select.add(new Option(img.name,img.i));
+          select.dataset.count=direct.length||album.length;
+          el.insertBefore(select,grid);
+          select.onchange=async()=>{
+            const index=select.value;
+            const link=document.createElement("a");
+            link.textContent="载入附图…";
+            if(grid.firstChild?.href)URL.revokeObjectURL(grid.firstChild.href);
+            grid.replaceChildren(link);
+            try{
+              const blob=await api(route+"/"+index);
+              if(!link.isConnected)return;
+              const img=new Image();img.alt=data.images[index][0];
+              img.src=link.href=URL.createObjectURL(blob);urls.push(link.href);
+              link.replaceChildren(img);link.onclick=e=>{e.preventDefault();zoomShot(link)};
+            }catch{link.textContent="附图不可用，请核对原件"}
+          };
+          select.onchange();
+          const pair=el.closest(".accept-compare");
+          const selectors=pair.querySelectorAll("select");
+          if(selectors.length===2&&selectors[0].dataset.count===selectors[1].dataset.count&&Number(selectors[0].dataset.count)>1&&!pair.querySelector("button")){
+            const next=document.createElement("button");
+            next.className="plain";
+            next.textContent="对照下一张";
+            next.onclick=()=>selectors.forEach(menu=>{
+              menu.selectedIndex=(menu.selectedIndex+1)%Number(menu.dataset.count);
+              menu.onchange();
+            });
+            pair.append(next);
+          }
+        }catch{el.append(" · 报告不可用，请核对原件")}
+      }
       function resultOverview(t) {
         if(!t.results?.length)return "";
-        const core=t.results.filter(x=>x.kind==="核心业务");
+        const outside=t.results.filter(x=>["缺环境","缺数据"].includes(x.unresolved||x.state));
+        const active=t.results.filter(x=>!outside.includes(x));
+        const core=active.filter(x=>x.kind==="核心业务");
         const count=(rows,state)=>rows.filter(x=>x.state===state).length;
-        const alerts=t.results.filter(x=>["未达标","待取舍","待复核"].includes(x.state));
+        const alerts=active.filter(x=>["未达标","待取舍"].includes(x.state)||x.unresolved);
         const missing=t.checks.filter((_,i)=>!t.results.some(x=>x.check===i+1)).length;
         const groups=["核心业务","技术验证","专项场景"].map(kind=>{
-          const rows=t.results.filter(x=>x.kind===kind);
+          const rows=active.filter(x=>x.kind===kind);
           if(!rows.length)return "";
-          const stats=["已验证","部分验证","未达标","待验证","待复核","待取舍"].filter(s=>count(rows,s)).map(s=>s+" "+count(rows,s)).join("　");
+          const stats=["已验证","部分验证","未达标","待验证","待复核","待取舍","缺环境","缺数据"].filter(s=>count(rows,s)).map(s=>s+" "+count(rows,s)).join("　");
           return '<details class="result-group" '+(kind==="核心业务"?"open":"")+'><summary>'+kind+' · '+rows.length+' 项 <small>'+stats+'</small></summary>'+
             rows.map(x=>'<div class="result-line"><b class="result" data-result="'+({"已验证":"通过","未达标":"失败","待验证":"未验证"}[x.state]||"部分通过")+'">'+esc(x.state)+'</b><strong>'+esc(x.title)+'</strong><span>'+
               (x.state==="待复核"?"依据已变化 · 原记录　":"")+esc(x.note)+'</span>'+
@@ -6368,10 +6606,11 @@ render();
               (x.check&&x.trial?btn("主项 "+x.check+" · 第 "+x.trial+" 组","locateProof("+(x.check-1)+")","plain"):"请核对原件")+'</div></div>').join("")+'</details>';
         }).join("");
         return '<section class="result-overview"><div class="spread"><h3>核心业务已验证 '+count(core,"已验证")+' / '+core.length+'</h3><small>全部环境 · 按列明范围统计，样本不代表全量，原验收标准和签收独立保留</small></div>'+
-          (alerts.length?'<div class="result-alert">'+alerts.map(x=>esc(x.state+" · "+x.title)).join("　")+'</div>':"")+
-          (missing?'<p>还有 '+missing+' 个原主项未分列，请核对原清单。</p>':"")+groups+'</section>';
+          (alerts.length?'<div class="result-alert">'+alerts.map(x=>esc((x.unresolved||x.state)+" · "+x.title)).join("　")+'</div>':"")+
+          (missing?'<p>还有 '+missing+' 个原主项未分列，请核对原清单。</p>':"")+groups+
+          (outside.length?'<details class="result-group"><summary>执行者核对外部条件 · '+outside.length+' 项</summary>'+outside.map(x=>'<p><b>'+esc(x.title)+'</b> · '+esc(x.note)+'</p>').join("")+'</details>':"")+'</section>';
       }
-      function resultChart(t,items) {
+      function resultChart(t,items,raw=false) {
         const names=environmentOptions(t);
         if(!items.length||!names.length)return "";
         const counts=outcomes.map(()=>0),env=currentEnv(t);
@@ -6398,6 +6637,7 @@ render();
           (unmatched.length?'<small>另有 '+unmatched.length+' 条记录未能匹配验收项，未计入统计，请查看环境明细。</small>':"")+
           (open.length?'<div class="gap-links">需跟进 '+open.map(x=>btn(esc(x.title),"locateProof("+x.index+")","mini")).join("")+'</div>':"")+
           '</div><div class="signoff"><b>业务验收</b><strong>'+t.done+' / '+items.length+'</strong><small>按主项勾选统计，实测不自动勾选</small></div></section>';
+        if(raw)return chart;
         return t.results?.length?resultOverview(t)+'<details class="fold" '+(env===allEnvironments?"":"open")+'><summary>原主项统计、实测组及环境筛选 · '+esc(env)+'</summary>'+chart+'</details>':chart;
       }
       function locateProof(index) {
@@ -6408,6 +6648,7 @@ render();
         }
         const item=document.querySelectorAll(".criterion")[index];
         if(item){item.open=true;item.scrollIntoView({block:"start"});return}
+        revealSection(".proof-section");
         pickProof(index);
         document.querySelector(".proof-menu [aria-pressed=true]").scrollIntoView({block:"nearest"});
         document.querySelector(".proof-section").scrollIntoView({block:"start"});
@@ -6689,10 +6930,10 @@ render();
         return !t.bin && t.state==="待验收" && !pending(t).length && !t.completionStale &&
           t.phases.every(p=>p[1]==="已完成") && (!t.trials.length||t.finish?.ready);
       }
-      const stageNames = ["需求确认", "开发实施", "实机自测", "业务验收", "完成"];
+      const stageNames = ["需求确认", "开发实施", "验收", "业务验收", "完成", "反馈与处理"];
 
       function viewedStep(hash = location.hash) {
-        return /^#req\/R[0-9]+\/5\/[0-4]$/.test(hash) ? Number(hash.at(-1)) : null;
+        return /^#req\/R[0-9]+\/5\/[0-5]$/.test(hash) ? Number(hash.at(-1)) : null;
       }
       history.scrollRestoration = "manual";
       // Keep UI state local to the requirement and view. Re-read all content on revision changes.
@@ -6704,7 +6945,7 @@ render();
         const memory = disclosureState.get(view) || new Map();
         disclosureState.set(view, memory);
         const cards = [...root.querySelectorAll(".phase-steps article details")];
-        root.querySelectorAll(".phase-steps article details,.review-panel > details,.planning > .fold").forEach((el) => {
+        root.querySelectorAll(".phase-steps article details,.review-panel > details,.planning > .fold,:scope > .fold").forEach((el) => {
           const key = el.closest("article")?.querySelector("div > b")?.textContent;
           const label = key ? "phase:" + key : el.querySelector("summary").textContent;
           if (memory.has(label)) el.open = memory.get(label);
@@ -6736,7 +6977,7 @@ render();
           t.state === "已完成" || t.state === "待发布"
             ? 4
             : canReview(t)
-              ? 3
+              ? 2
               : ownerFocus(t) === "实机验收"
                 ? 2
                 : t.state === "待确认"
@@ -6747,7 +6988,7 @@ render();
         const done = [
           !pending(t).length && t.state !== "待确认",
           built(t),
-          !!t.finish?.ready,
+          !!t.signoff || t.state==="已完成",
           !!t.signoff || t.state === "已完成",
           t.state === "已完成",
         ];
@@ -6765,34 +7006,35 @@ render();
           failed
             ? failed + " 组失败"
             : runs.length
-              ? verificationSummary(t)
+              ? (t.results?.length&&coreCount(t))||verificationSummary(t)
               : d.agent && t.owner?.outcome ? "查看验证摘要" : "暂无记录",
           (t.results?.length?"原主项 ":"")+t.done + " / " + t.checks.length + " 已确认",
           t.signoff ? "查看签收" : done[4] ? "交付记录" : "待交付",
+          t.feedback?.length?t.feedback.length+" 个主项待复核":"查看记录",
         ];
         return (
           '<div class="journey" role="group" aria-label="交付阶段" data-task="' +
           t.id +
           '">' +
-          stageNames
+          [0,1,2,4,5]
             .map(
-              (name, i) =>
+              i =>
                 '<button class="' +
                 (done[i] ? "past" : "") +
                 '" ' +
                 (i === current ? 'aria-current="step"' : "") +
                 ' aria-pressed="' +
-                (viewedStep() === i) +
+                (viewedStep() === i || (i===2 && viewedStep()===3)) +
                 '" onclick="showStep(this,' +
                 i +
                 ')"><b>' +
-                (done[i] ? "✓" : i + 1) +
+                (i===5?"✎":done[i] ? "✓" : i===4?4:i+1) +
                 "</b><span>" +
                 (i === 4 && t.state === "待发布"
                   ? "待发布"
                   : i === 1 && ownerFocus(t) === "开发准备"
                     ? "开发准备"
-                    : name) +
+                    : stageNames[i]) +
                 (i === current ? "<em>当前</em>" : "") +
                 '<small class="' +
                 (i === 2 && failed ? "bad" : "") +
@@ -6871,7 +7113,12 @@ render();
       }
       function jumpFailure(index, row) {
         const t = T(document.querySelector(".journey").dataset.task);
+        if(!document.querySelector(".run-view")){
+          location.hash="req/"+t.id+"/5/2";
+          window.addEventListener("hashchange",()=>jumpFailure(index,row),{once:true});return;
+        }
         if (index < 0) {
+          revealSection(".run-view");
           const group = document.querySelector(".run-view").dataset.group;
           if (group) showEnvironment(Number(group));
           selectTrial(t.id, row);
@@ -6881,6 +7128,7 @@ render();
         selectedEnv.set(t.id, trialEnvironment(t,t.trials[row][0]));
         selectedProof.set(t.id, index);
         render();
+        revealSection(".proof-section");
         document.querySelector(".proof-section").scrollIntoView({ block: "start" });
       }
       function needsChoice(t) {
@@ -6918,6 +7166,30 @@ render();
           '<label>你的决定<select required name="choice"><option value="">请选择</option><option>同意阶段性交付</option><option>继续验证</option></select></label>'+
           stageImpact(t),
           "记录决定",o=>save("stageDecision",id,o));
+      }
+      function acceptanceSummary(t) {
+        const groups=t.finish?.attention;
+        if(!groups || t.bin || t.signoff)return "";
+        const failures=groups["实测失败"]||[], choices=(t.results||[]).filter(x=>x.state==="待取舍");
+        const core=(t.results||[]).filter(x=>x.kind==="核心业务"&&!["缺环境","缺数据"].includes(x.unresolved||x.state));
+        const headline=!t.finish.gaps.length?"外部条件由执行者跟进":failures.length?"实测失败 "+failures.length+" 组":groups["未达标"]?"有未达标分项":choices.length?"有待决定的事项":"尚有验收缺口";
+        const rows=["实测失败","未达标","待取舍","缺环境","缺数据","待复验","未验证","部分覆盖","待关联","证据待核","分项待核"];
+        return '<section class="acceptance-summary"><div class="spread"><strong>'+headline+'</strong><small>'+
+          (core.length?"核心业务已验证 "+core.filter(x=>x.state==="已验证").length+" / "+core.length+" · ":"")+
+          (t.done?"已确认原主项 "+t.done+" / "+t.checks.length:"尚未签收")+'</small></div>'+
+          failures.map(n=>'<p class="redtext">'+esc(t.trials[n-1][0])+'</p>').join("")+
+          choices.map(x=>'<p>'+esc(x.title+" · "+x.note)+'</p>').join("")+
+          '<div class="gap-list">'+rows.filter(k=>groups[k]).map(k=>
+            '<details><summary>'+k+' '+groups[k].length+' 组</summary>'+
+            groups[k].map(n=>{const row=t.trials[n-1];
+              if(!row)return "<p>原实测已变化，请复核分项。</p>";
+              const gap=t.finish.gaps.find(g=>g.number===n);
+              const notes=(t.results||[]).filter(x=>x.trial===n && ((x.unresolved||x.state)===k || (k==="分项待核"&&["待验证","部分验证"].includes(x.state))));
+              return '<p><b>第 '+n+' 组 · '+esc(row[0])+'</b><br>'+esc(row[2])+notes.map(x=>"<br>"+esc(x.title+" · "+x.note)).join("")+
+                (k==="证据待核"?"<br>"+esc(t.trialEvidence[n-1]):"")+
+                (gap?.items?.length===1?btn("查看主项 "+gap.items[0],"locateProof("+(gap.items[0]-1)+")","plain"):"")+'</p>';
+            }).join("")+'</details>').join("")+'</div>'+
+          '<small>按实测组列出，同组可有多项缺口。待关联和证据待核由执行者处理，整体签收前须核清。</small></section>';
       }
       function reviewCall(t){
         const n=t.checks.length-t.done, issues=t.feedback||[];
@@ -7099,7 +7371,7 @@ render();
           html+=x.checks.map((n,k)=>{
             const item=proofs[n], status=j===2?outcomes[verdict(t,item).code][0]:t.checks[n][0]?"已确认":"未确认";
             return '<details class="ac" '+(!k?"open":"")+'><summary><b>'+String(n+1).padStart(2,"0")+'</b>'+
-              esc(item.title)+'<small>'+status+'</small></summary>'+
+              esc(item.title)+'<small>'+esc(Object.keys(x.layers||{}).find(k=>x.layers[k].includes(n))||"")+ " "+status+'</small></summary>'+
               (j===2?itemDetail(t,item):'<p>'+esc(item.standard)+'</p>'+fieldsFor(t,"acceptance",n))+
               btn("定位原验收项 "+I("arrow-right",14),"needCheck("+n+")","mini")+'</details>';
           }).join("")||'<p>暂无已关联验收项，请核对完整清单。</p>';
@@ -7149,7 +7421,7 @@ render();
         const headline='<div class="owner-intro"><div><small>'+(record?"": "当前重点 · ")+esc(focus)+'</small><p><span>'+(record?"记录摘要":t.reviewHold?"当前提示":"清单下一步")+'</span>　'+
           esc(t.reviewHold||(record?t.reason||owner.outcome:t.next)||"待补充")+'</p></div><div class="tally">'+
           metrics.map(([label,value,target])=>btn(label+" ↗<b>"+value+"</b>",target?"revealSection('"+target+"')":go(t.id,0))).join("")+
-          '<button onclick="'+go(t.id,0)+'">业务验收 ↗<b>'+(t.checks.length?t.done+' / '+t.checks.length:"未登记")+'</b></button></div></div>';
+          '<button onclick="openAcceptance(\''+t.id+'\')">验收与证据 ↗<b>'+(coreCount(t)||verificationSummary(t))+'</b></button></div></div>';
         const showPlan=building||deciding;
         const research=Object.entries(t.research||{});
         const findings=research.length?'<section class="research"><h3>开发前调研 · 不计入验收</h3>'+research.map(([name,why])=>{
@@ -7159,7 +7431,7 @@ render();
         const evidenceFirst=testing||focus==="业务验收"||record;
         const overview=evidenceFirst||Object.keys(t.currentImages||{}).length||t.steps.some(group=>group.some(step=>step[2]))?proofBrowser(t):"";
         const brief=stage===null||stage===0?needView(t,stage):"";
-        const main=canReview(t)?"":testing?overview+fold("按环境查看、补充实测记录 · "+verificationSummary(t),runs)+(trials.length?"":ownerSummary(t,focus)):deciding&&(chooser||brief)?chooser:building&&stagePlan?stagePlan:ownerSummary(t,focus);
+        const main=canReview(t)?"":testing?fold("按原主项查看证据",overview)+fold("按环境查看、补充实测记录 · "+verificationSummary(t),runs)+(trials.length?"":ownerSummary(t,focus)):deciding&&(chooser||brief)?chooser:building&&stagePlan?stagePlan:ownerSummary(t,focus);
         const issues=t.lint||[];
         const late=!todo.length && (testing||focus==="业务验收"||record);
         const history=reviewPanel(t)+findings;
@@ -7170,20 +7442,23 @@ render();
         if(stage===0)return brief||chooser
           ? brief+chooser+history+fold("需求说明",specText(t))
           : specText(t)+history;
-        if(stage===1)return history+stagePlan+summary+(stagePlan?"":ownerSummary(t,"开发实施"))+
-          (chooser?fold("相关决策",chooser):"")+fold("开发与测试记录",briefing(t));
+        if(stage===1)return history+stagePlan+summary+developmentLog(t)+(stagePlan?"":ownerSummary(t,"开发实施"))+
+          (chooser?fold("相关决策",chooser):"")+'<details open class="fold"><summary>开发与测试记录</summary>'+briefing(t)+"</details>";
+        if(stage===5)return feedbackView(t)+failureLinks(t);
         if(stage===2){
           const emptyRun=trials.length||(d.agent && t.owner?.outcome)?"":'<div class="emptyRun">暂无正式实测记录。'+btn("查看验收清单",go(t.id,0),"plain")+'</div>';
-          return failureLinks(t)+emptyRun+resultChart(t,proofItems(t))+(trials.length?proofBrowser(t):"")+runs+findings;
+          return acceptanceDesk(t)+failureLinks(t)+emptyRun+reviewCall(t)+
+            fold("原验收标准、环境筛选与实测统计",acceptanceSummary(t)+resultChart(t,proofItems(t),true)+(trials.length?proofBrowser(t):""))+
+            fold("实机验收记录 · "+verificationSummary(t),runs)+findings;
         }
-        if(stage===3)return resultOverview(t)+reviewCall(t)+(t.checks.length?inspectView(t,true):"尚无验收项");
+        if(stage===3)return acceptanceSummary(t)+resultOverview(t)+reviewCall(t)+(t.checks.length?inspectView(t,true):"尚无验收项");
         if(stage===4){
           const status=t.signoff?reviewCall(t):t.state==="已完成"?"<h3>已完成 · 暂无签收记录</h3>":
-            "<h3>尚未完成交付</h3><p>业务验收 "+t.done+" / "+t.checks.length+"，暂无签收记录。</p>";
+            "<h3>尚未完成交付</h3><p>"+(coreCount(t)||verificationSummary(t))+"，暂无签收记录。</p>"+btn("查看验收与证据","openAcceptance('"+t.id+"')","plain");
           return status+ownerSummary(t,focus)+fold("查看开发阶段",stagePlan)+(chooser?fold("相关决策",chooser):"");
         }
         const intro=canReview(t)?"":headline;
-        return reviewCall(t)+(deciding?brief+intro:intro+brief)+(overview?resultChart(t,proofItems(t)):'')+summary+(!summary?past:"")+(late?"":history)+'<div class="planning" data-task="'+esc(t.id)+'">'+main+(!testing?overview:"")+
+        return reviewCall(t)+(deciding?brief+intro:intro+brief)+fold("核对验收缺口与原主项统计",acceptanceSummary(t)+(overview?resultChart(t,proofItems(t),true):""))+summary+(!summary?past:"")+(late?"":history)+'<div class="planning" data-task="'+esc(t.id)+'">'+main+(!testing?fold("按原主项查看证据",overview):"")+
           (late?fold("此前的核对与调研",history):"")+
           (!deciding&&chooser?fold(todo.length?"决策事项 · 待定 "+todo.length:"已决定 · "+done.length+" 项",chooser):"")+
           (deciding&&brief?fold("开发阶段 · "+count+" / "+plan.length,stagePlan):deciding?stagePlan:!showPlan?fold("开发阶段 · 已完成 "+count+" / "+plan.length,stagePlan):"")+
@@ -7207,7 +7482,69 @@ render();
         return '<div class="read-spec">'+links+visible.split("\n").map(line=>
           /^#{1,3} /.test(line) ? '<h2>'+esc(line.replace(/^#+ /,""))+'</h2>' : line ? '<p>'+esc(line)+'</p>' : "").join("")+'</div>';
       }
+      function hubRow(t){
+        const id="'"+t.id+"'", count=coreCount(t);
+        const issues=(t.results||[]).filter(problem), notes=t.feedback||[];
+        const step=i=>go(t.id,"'5/"+i+"'");
+        const links=[["需求确认",step(0)],["开发记录",step(1)],["验证证据",go(t.id,3)],
+          ["关联会话 "+linked(t).length,go(t.id,2)],["变更记录",go(t.id,6)]];
+        if(issues.length)links.push(["修复对照",go(t.id,8)]);
+        return '<article class="hub-card"><div class="hub-meta"><strong>'+esc(t.id)+'</strong>'+pill(t)+esc(ownerFocus(t))+
+          (pending(t).length?btn("待决定 "+pending(t).length,go(t.id,4),"pending-btn"):"")+'</div>'+
+          '<h2>'+btn(esc(t.title),go(t.id),"titlebtn")+'</h2><div class="hub-next"><b>下一步</b><span>'+cleanNote(t.next||"待明确")+'</span></div>'+
+          '<div class="hub-facts">'+btn(esc(count||"查看验收与证据"),"openAcceptance("+id+")","metric-link")+
+          (issues.length?btn(esc((issues[0].unresolved||issues[0].state)+" · "+issues[0].title+(issues.length>1?" 等 "+issues.length+" 项":"")),go(t.id,8),"attention-link"):"")+
+          (notes.length?btn("待处理反馈 "+notes.length,step(5),"attention-link"):"")+'</div>'+
+          '<div class="hub-links">'+links.map(([name,action])=>btn(name,action,"plain")).join("")+
+          btn("进入需求 "+I("arrow-right"),go(t.id),"act hub-open")+'</div></article>';
+      }
+      function developmentLog(t){
+        if(!t.steps?.some(s=>s.length))return "";
+        return '<h3>开发记录 · '+t.development.done+' / '+t.development.total+' 个子项已勾选</h3><p class="muted">按验收主项查看开发依据、失败与复验。子项勾选不代表业务签收。</p>'+
+          t.steps.map((steps,i)=>steps.length?'<details class="fold dev-log"><summary>'+String(i+1).padStart(2,"0")+'　'+esc(t.checks[i][1].split("。")[0])+' · '+steps.length+' 个子项</summary>'+
+          steps.map(([done,text,proof])=>'<article><b>'+(done?"✓ ":"○ ")+esc(text)+'</b><p>'+esc(proof||"暂无单独依据")+'</p></article>').join("")+'</details>':"").join("");
+      }
+      const comparisons=new Map();
+      function compareView(t){
+        const rows=t.results||[], issues=rows.filter(problem);
+        const state=comparisons.get(t.id)||{};
+        const x=issues.find(r=>rowKey(r)===state.issue)||issues[0];
+        const header='<div class="hub-metrics">'+["核心业务","技术验证","专项场景"].map(kind=>{
+          const items=acceptanceRows(t).filter(r=>r.kind===kind);
+          if(!items.length)return "";
+          const counts=new Map();
+          for(const item of items){
+            const status=item.state==="待验证"&&item.note.startsWith("【已决定暂缓】")?"已登记暂缓":item.state;
+            counts.set(status,(counts.get(status)||0)+1);
+          }
+          const summary=counts.get("已登记暂缓")===items.length?items.length+" 项暂缓 · 未验证":items.filter(proven).length+" / "+items.length+" 已验证";
+          return btn(kind+'<b>'+summary+'</b><small>'+
+            [...counts].map(([s,n])=>esc(s)+" "+n).join(" · ")+'</small>',"openAcceptance('"+t.id+"',"+acceptanceRows(t).indexOf(items[0])+")");
+        }).join("")+'</div>';
+        if(!x)return header+feedbackView(t);
+        const peers=rows.filter(y=>x.check && y.check===x.check && y!==x && y.reportKey);
+        const y=peers.find(r=>rowKey(r)===state.other)||peers.find(r=>proven(r)&&r.trial!==x.trial)||peers[0];
+        comparisons.set(t.id,{issue:rowKey(x),other:y?rowKey(y):""});
+        const menu=(label,items,item,field)=>items.length>1?'<label>'+label+' <select data-side="'+field+'">'+items.map(r=>'<option '+(r===item?'selected':'')+' value="'+rows.indexOf(r)+'">'+esc(r.title)+'</option>').join("")+'</select></label>':"";
+        const tile=r=>'<div><b>'+esc(r.title)+' · '+esc(r.state)+'</b><p>'+esc(t.trials[r.trial-1]?.[0]||"待核对")+'</p><p>'+esc(r.note)+'</p>'+reportSection(r)+'</div>';
+        return header+'<section class="compare-view"><h2>当前问题 · '+esc(x.title)+'</h2><div class="hub-links">'+menu("待核问题",issues,x,"issue")+menu("对照记录",peers,y,"other")+'</div>'+
+          (y?'<p class="muted">同一主项的不同记录，仅供对照。请核对环境、版本和样本，其他验证不替代原场景复验。</p>':'<p class="muted">暂无同一主项的可对照报告。</p>')+
+          '<div class="accept-compare">'+tile(x)+(y?tile(y):"")+'</div><h3>下一步</h3><p>'+cleanNote(t.next)+'</p><p>'+cleanNote(t.owner?.risk)+'</p>'+
+          btn("查看验收与证据","openAcceptance('"+t.id+"',"+acceptanceRows(t).indexOf(x)+")","plain")+'</section>';
+      }
+      function bindComparison(t){
+        const root=$(".compare-view");
+        if(!root)return;
+        root.querySelectorAll("select[data-side]").forEach(select=>select.onchange=()=>{
+          const state=comparisons.get(t.id);
+          if(select.dataset.side==="issue")state.other="";
+          state[select.dataset.side]=rowKey(t.results[+select.value]);
+          render(true);
+        });
+        root.querySelectorAll("[data-report]").forEach(el=>loadReport(t,el));
+      }
       function row(t) {
+        if(!t.bin&&page===0)return hubRow(t);
         return `<div class="listrow">${tile(t)}<div class="grow"><div class="row-meta"><small>${t.id}</small>
           ${!t.bin && ordered("created")[0]?.id===t.id ? '<span class="newest">最新创建</span>' : ""}
           ${!t.bin && pending(t).length ? btn("待决策 "+pending(t).length,go(t.id,4),"pending-btn") : ""}
@@ -7238,7 +7575,7 @@ render();
                 [t.title, t.id, t.next, ...Object.values(t.owner || {}), ...t.checks.flat(), ...t.steps.flat(2)].join(" ").toLowerCase().includes(q.toLowerCase()),
             )
             .map(row)
-            .join("") || empty
+            .join("") || (q||filter?'<div class="empty">没有匹配的需求　'+btn("清空筛选","q=filter=String();render()","plain")+"</div>":empty)
         }</section>`;
       }
       function listOnly() {
@@ -7249,7 +7586,7 @@ render();
       function home() {
         let t = active().find((t) => t.id === d.current),
           need = active().filter((t) => advance(t) || pending(t).length || ["待验收", "阻塞"].includes(t.state) || (d.agent && t.state==="待复验"));
-        return priorities()+`<div class="grid"><section class="hero">${wave()}<div class="caption">${t ? "项目接续记录" : "工作总览"}</div><h1>${t ? esc(t.title) : "选择下一项工作"}</h1><p>${t ? esc(t.next) : "当前没有可直接接续的记录。"}</p>${btn(t ? "打开需求 " + I("arrow-right") : "管理需求", t ? go(t.id) : "location.hash='manage'", "act")}</section><section class="card queue"><h2>需要关注　<small>${need.length} 项</small></h2>${need.map((x) => btn(tile(x) + '<div class="grow"><b>' + esc(x.title) + "</b><small>" + (pending(x).length ? "待决策 "+pending(x).length+" · "+esc(pending(x)[0].question) : advance(x)?"决定已记录 · 核对验收清单":x.state + " · " + esc(x.next)) + "</small></div>" + I("chevron-right"), go(x.id, pending(x).length ? 4 : x.state == "待验收" ? 3 : 5), "ticket")).join("") || empty}</section></div>${recentWork()}`;
+        return '<details class="home-extra"><summary>工作总览 · 项目接续与待办</summary>'+priorities()+`<div class="grid"><section class="hero">${wave()}<div class="caption">${t ? "项目接续记录" : "工作总览"}</div><h1>${t ? esc(t.title) : "选择下一项工作"}</h1><p>${t ? esc(t.next) : "当前没有可直接接续的记录。"}</p>${btn(t ? "打开需求 " + I("arrow-right") : "管理需求", t ? go(t.id) : "location.hash='manage'", "act")}</section><section class="card queue"><h2>需要关注　<small>${need.length} 项</small></h2>${need.map((x) => btn(tile(x) + '<div class="grow"><b>' + esc(x.title) + "</b><small>" + (pending(x).length ? "待决策 "+pending(x).length+" · "+esc(pending(x)[0].question) : advance(x)?"决定已记录 · 核对验收清单":x.state + " · " + esc(x.next)) + "</small></div>" + I("chevron-right"), go(x.id, pending(x).length ? 4 : x.state == "待验收" ? 3 : 5), "ticket")).join("") || empty}</section></div>${recentWork()}</details>`;
       }
       function shelf() {
         return (
@@ -7428,7 +7765,7 @@ render();
           '<input class="search" aria-label="查找资料" placeholder="搜索编号、内容或引用" value="'+esc(agentQuery)+'" oninput="agentQuery=this.value;filterAgent()"><div id="agentRows">'+agentRows()+'</div></section>';
       }
       function scopeHistory(t){
-        const rows=(t.timeline||[]).filter(e=>e.review).reverse();
+        const rows=(t.reviews||t.timeline||[]).filter(e=>e.review).reverse();
         if(!rows.length)return t.decisions.length?"":empty;
         return '<h3>范围与授权记录</h3><p class="muted">仅供追溯，执行前核对当次授权。下列记录不计入待定决策。</p>'+
           rows.map((e,i)=>'<details class="fold" '+(i?"":"open")+'><summary>'+esc(e.at+" · "+e.review.slice(0,50))+
@@ -7463,15 +7800,35 @@ render();
           btn("能力矩阵","location.hash='matrix'","plain")+'</div><h3>'+esc(info.caption)+'</h3><p>'+esc(info.lead)+'</p>'+
           proof+(details?origin:"")+'</section>';
       }
+      async function loadTimeline(t) {
+        if (t.loadingHistory) return;
+        t.loadingHistory = true;
+        const route = location.hash;
+        try {
+          t.timeline = await api("timeline/"+t.id+"/"+d.revision);
+          if (T(t.id) === t && location.hash === route) render(true);
+        } catch (err) {
+          if (T(t.id) === t && location.hash === route) {
+            $(".tab-body").innerHTML = esc(err.message) + btn("重试","render(true)");
+          }
+        } finally {
+          t.loadingHistory = false;
+        }
+      }
       function tabBody(t, tab) {
         let id = "'" + t.id + "'",
           a = t.checks,
           live = !t.bin,
           body = "";
-        if(d.agent && tab===6 && !t.timeline?.length) body="<h3>变更记录</h3>"+empty;
+        if(tab===8)return compareView(t);
+        if(tab===6 && t.hasTimeline && !t.timeline) {
+          loadTimeline(t);
+          return "<p>正在载入变更记录…</p>";
+        }
+        if(tab===6 && !t.timeline?.length) body="<h3>变更记录</h3>"+empty;
         else if (tab===7) body=inspectView(t);
         else if (tab===5) body=stageChoice(t)+ownerView(t);
-        else if (tab == 6) body = '<h3>变更前快照 · 仅供追溯</h3>'+t.timeline.slice().reverse().map(e=>'<details class="past"><summary>查看原件 · '+esc(e.at)+' · '+esc(e.summary||e.action)+" · "+esc(e.basis||e.review||"")+'</summary>'+esc([e.review,e.restoreBasis,...(e.phaseChanges||[])].filter(Boolean).join(" · "))+'<pre>'+esc((e.spec||"")+e.before)+'</pre></details>').join("");
+        else if (tab == 6) body = (t.externalChecks?.length?'<details class="fold"><summary>外部核对 · 不计入本轮验收</summary>'+t.externalChecks.map(x=>'<p><b>'+esc(x.title)+'</b> · '+esc(x.reason)+'</p>').join("")+'</details>':"")+'<h3>变更前快照 · 仅供追溯</h3>'+t.timeline.slice().reverse().map(e=>'<details class="past"><summary>查看原件 · '+esc(e.at)+' · '+esc(e.summary||e.action)+" · "+esc(e.basis||e.review||"")+'</summary>'+esc([e.review,e.restoreBasis,...(e.phaseChanges||[])].filter(Boolean).join(" · "))+'<pre>'+esc((e.spec||"")+e.before)+'</pre></details>').join("");
         else if (tab == 0) {
           const items=proofItems(t), chart=resultChart(t,items);
           body = `${reviewCall(t)}${chart}<div class="spread check-head"><h2>验收清单</h2>${chart?"":progress(t)}<div class="actions">${t.removed?.length ? btn(I("undo-2",16)+"已移除 "+t.removed.length+" 项", "showRemoved("+id+")","plain removed-link") : ""}${live ? btn(I("plus") + "新增清单项", "checkEdit(" + id + ",-1)", "plain") : ""}</div></div><small>展开查看原标准、开发步骤和依据。勾选进度不代表整体达标。</small>${a.map((_,i) => checkRow(t,i,live,items[i])).join("") || empty}<p class="muted">子项包括准备、开发和验证，不代表整体开发比例。完成子项不会勾选主验收项，也不会自动归档。</p>`;
@@ -7492,8 +7849,8 @@ render();
       }
       function req(t,tab) {
         const id="'"+t.id+"'", live=!t.bin;
-        return `<div class="toolbar">${btn(I("arrow-left") + "返回列表", "location.hash='" + (live ? "manage" : "archive") + "'", "back")}${t.bin!=='history'?'<details class="more-actions"><summary>管理需求 ▾</summary>'+controls(t)+ '</details>':''}</div><div class="sheet requirement" data-id="${t.id}"><div class="actions">${live ? btn(I("copy")+(built(t)&&ownerFocus(t)==="实机验收"?"复验指令":"接续指令"), "resume("+id+")", "plain") : ""}${pill(t)}<small>需求编号 ${t.id}</small>${t.bin ? '<span class="pill">' + (t.bin == "trash" ? "回收站" : "已归档 · " + esc(t.reason)) + "</span>" : ""}</div><h1>${esc(t.title)}</h1>
-          <div class="filters">${[[5,"需求概览"],[0,"验收清单"],...(canReview(t)||pendingItems(t).length?[[7,"业务验收"]]:[]),[1,"需求说明"],...(d.agent || t.decisions?.length ? [[4,"决策记录 · 待定 "+pending(t).length]] : []),[2,"关联会话 "+linked(t).length],[3,"验证证据"],...(d.agent || t.timeline?.length ? [[6,"变更记录"]] : [])].map(([i,s]) => `<button data-tab="${i}" aria-current="${i===tab}" class="${i===tab?"on":""}" onclick="${go(t.id,i)}">${s}</button>`).join("")}</div><div class="tab-body">${tabBody(t,tab)}</div></div>`;
+        return `<div class="toolbar">${btn(I("arrow-left") + "返回列表", "location.hash='" + (live ? (originPage==="manage"?"manage":"home") : "archive") + "'", "back")}${t.bin!=='history'?'<details class="more-actions"><summary>管理需求 ▾</summary>'+controls(t)+ '</details>':''}</div><div class="sheet requirement" data-id="${t.id}"><div class="actions">${live ? btn(I("copy")+(built(t)&&ownerFocus(t)==="实机验收"?"复验指令":"接续指令"), "resume("+id+")", "plain") : ""}${pill(t)}<small>需求编号 ${t.id}</small>${t.bin ? '<span class="pill">' + (t.bin == "trash" ? "回收站" : "已归档 · " + esc(t.reason)) + "</span>" : ""}</div><h1>${esc(t.title)}</h1>
+          <div class="filters">${[[5,"需求概览"],...(t.results?.some(problem)?[[8,"修复对照"]]:[]),[0,"验收清单"],...(canReview(t)||pendingItems(t).length?[[7,"业务验收"]]:[]),[1,"需求说明"],...(d.agent || t.decisions?.length ? [[4,"决策记录 · 待定 "+pending(t).length]] : []),[2,"关联会话 "+linked(t).length],[3,"验证证据"],...(d.agent || t.hasTimeline || t.timeline?.length ? [[6,"变更记录"]] : [])].map(([i,s]) => `<button data-tab="${i}" aria-current="${i===tab}" class="${i===tab?"on":""}" onclick="${go(t.id,i)}">${s}</button>`).join("")}</div><div class="tab-body">${tabBody(t,tab)}</div></div>`;
       }
       const routes = ["home", "manage", "sessions", "archive"];
       function bindScreens(root,id) {
@@ -7503,6 +7860,7 @@ render();
           else group.addEventListener("toggle",()=>{if(group.open)loadScreen(el,id)});
         });
       }
+      let originPage="home";
       function render(navigate=false) {
         urls.forEach((u) => URL.revokeObjectURL(u));
         urls = [];
@@ -7510,6 +7868,7 @@ render();
           t = route == "req" && T(id);
         if(navigate && route!==routes[page])agentQuery="";
         page = t ? (t.bin ? 3 : 1) : Math.max(0, routes.indexOf(route));
+        if(!t)originPage=routes[page];
         const nav=$("nav");
         if(!nav.children.length)nav.innerHTML=pages.map((s,i)=>btn(I(navicons[i])+s,"location.hash='"+routes[i]+"'")).join("");
         Array.from(nav.children).forEach((item,i)=>{
@@ -7520,6 +7879,10 @@ render();
         const selection=chooser && chooser.dataset.task===id && chooser.querySelector("select").value;
         const opened = new Set(Array.from(document.querySelectorAll("details.criterion[open]"))
           .filter(el => el.dataset.task === id).map(el => el.dataset.standard));
+        const expanded=!navigate&&$(".home-extra")?.open;
+        const searchFocus=!navigate&&document.activeElement?.matches("input.search") ?
+          [document.activeElement.selectionStart,document.activeElement.selectionEnd] : null;
+        const focused=!navigate&&document.activeElement?.closest(".accept-tools")?document.activeElement:null;
         const sheet=document.querySelector(".sheet.requirement");
         const same=navigate && t && sheet?.dataset.id===id;
         const menuOffset=navigate && !t && nav.getBoundingClientRect().bottom>0 ? window.scrollY : 0;
@@ -7527,7 +7890,7 @@ render();
           if(menuOffset)keepViewport($("#content"));
           else $("#content").style.minHeight="";
         }
-        const index=/^[0-7]$/.test(tab)?+tab:5;
+        const index=/^[0-8]$/.test(tab)?+tab:5;
         if(same){
           const tabs=sheet.querySelector(".filters");
           const panel=sheet.querySelector(".tab-body");
@@ -7550,7 +7913,17 @@ render();
         if(navigate&&!same)scrollTo(0,menuOffset);
         document.querySelectorAll("details.criterion").forEach(el => { el.open = opened.has(el.dataset.standard); });
         if(selection && document.querySelector(".chooser"))locateChoice(selection,false);
-        if(t && index===5)setupStage(t);
+        if(t && index===5){
+          setupStage(t);
+          if(viewedStep()===2)drawAcceptance(t);
+        }
+        if(searchFocus&&$("input.search")){$("input.search").focus({preventScroll:true});$("input.search").setSelectionRange(...searchFocus)}
+        if(expanded&&$(".home-extra"))$(".home-extra").open=true;
+        if(focused){
+          const field=document.querySelector(".accept-tools "+focused.localName);
+          field?.focus({preventScroll:true});
+        }
+        if(t&&index===8)bindComparison(t);
         bindScreens(document,id);
         document.querySelectorAll("[data-proof]").forEach(a => proof(id, +a.dataset.proof, a));
       }
